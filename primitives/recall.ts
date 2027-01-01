@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadRecording, prsIn, type Recording } from "./memory";
+import { loadRecording, prsIn, SKILL_SETS, type Recording } from "./memory";
 import { loadDeployment, type Deployment } from "./runner";
 import { rate } from "./scorecard";
 
@@ -70,11 +70,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(`error: no cognitum-recording.json in ${deployment.dir}`);
     process.exitCode = 1;
   } else {
-    const skills = loadRecording(deployment.dir, "cognitum-skills-recording.json");
+    const skills = loadRecording(deployment.dir, SKILL_SETS["cognition-skills"].recording);
+    const small = loadRecording(deployment.dir, SKILL_SETS["cognition-small-skills"].recording);
     const report = [
       `# ${deployment.book.customer}: what Cognitum returned for each task\n`,
       renderRecall(compareRecall(deployment, recording), recording, "Rules saved as plain memories"),
-      ...(skills ? [renderRecall(compareRecall(deployment, skills), skills, "The same rules saved as skills")] : []),
+      ...(skills ? [renderRecall(compareRecall(deployment, skills), skills, "The same rules saved as six skills")] : []),
+      ...(small ? [renderRecall(compareRecall(deployment, small), small, "The same rules saved as 15 small skills")] : []),
     ].join("\n");
     fs.writeFileSync(path.join(process.cwd(), "recall.md"), report);
     console.log(`${report}\nWrote recall.md.`);

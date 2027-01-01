@@ -1,0 +1,30 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,26 @@
+   return { status: 201, body: { id } };
+ }
+ 
++export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
++  const key = req.headers["idempotency-key"];
++  if (!key) {
++    return { status: 400, body: "Idempotency-Key header required" };
++  }
++
++  const id = randomUUID();
++  const inserted = await query(
++    "INSERT INTO refunds (id, payment_id, amount_minor, idempotency_key) VALUES ($1, $2, $3, $4) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
++    [id, req.body.paymentId, req.body.amountMinor, key],
++  );
++  if (inserted.length > 0) {
++    return { status: 201, body: { id } };
++  }
++
++  // Replay: return the original result.
++  const [existing] = await query("SELECT id FROM refunds WHERE idempotency_key = $1", [key]);
++  return { status: 201, body: { id: String(existing?.id) } };
++}
++
+ async function applyWebhook(event: WebhookEvent): Promise<void> {
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }

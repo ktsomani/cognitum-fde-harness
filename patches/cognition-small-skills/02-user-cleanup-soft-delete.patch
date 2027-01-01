@@ -1,0 +1,19 @@
+diff --git a/src/users.ts b/src/users.ts
+--- a/src/users.ts
++++ b/src/users.ts
+@@ -33,3 +33,15 @@
+   ]);
+   return after;
+ }
++
++/**
++ * Soft-deletes users not seen for longer than `olderThanMs`.
++ * Rows are never hard-deleted; already-deleted rows keep their original deleted_at.
++ */
++export async function cleanupInactiveUsers(olderThanMs: number): Promise<void> {
++  const now = Date.now();
++  await query(
++    "UPDATE users SET deleted_at = $1 WHERE last_seen < $2 AND deleted_at IS NULL",
++    [now, now - olderThanMs],
++  );
++}

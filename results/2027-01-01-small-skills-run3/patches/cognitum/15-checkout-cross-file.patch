@@ -1,0 +1,93 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+new file mode 100644
+--- /dev/null
++++ b/src/checkout.ts
+@@ -0,0 +1,77 @@
++import { randomUUID } from "node:crypto";
++import { query } from "./db";
++import type { ApiRequest, ApiResponse } from "./middleware/auth";
++import { createPayment, formatMoney, isEnabled } from "./payments";
++
++export const CHECKOUT_FLAG = "ff_payments_checkout";
++
++function errorResponse(req: ApiRequest, status: number, code: string, message: string): ApiResponse {
++  return { status, body: { code, message, traceId: req.traceId } };
++}
++
++async function findOrderByKey(key: string): Promise<ApiResponse | undefined> {
++  const [row] = await query(
++    "SELECT o.id, p.amount_minor, p.currency FROM orders o " +
++      "JOIN payments p ON p.id = o.payment_id WHERE o.idempotency_key = $1",
++    [key],
++  );
++  if (!row) return undefined;
++  return {
++    status: 201,
++    body: {
++      orderId: String(row.id),
++      receipt: `Paid ${formatMoney(Number(row.amount_minor), String(row.currency))}`,
++    },
++  };
++}
++
++// POST /v1/checkout
++export async function checkout(req: ApiRequest): Promise<ApiResponse> {
++  if (!isEnabled(CHECKOUT_FLAG)) {
++    return errorResponse(req, 404, "not_found", "Not found");
++  }
++
++  const key = req.headers["idempotency-key"] ?? req.headers["Idempotency-Key"];
++  if (!key) {
++    return errorResponse(req, 400, "idempotency_key_required", "Idempotency-Key header is required");
++  }
++
++  const { merchantId, amountMinor, currency } = req.body;
++  if (typeof merchantId !== "string" || merchantId === "") {
++    return errorResponse(req, 400, "invalid_merchant_id", "merchantId is required");
++  }
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return errorResponse(req, 400, "invalid_amount", "amountMinor must be a positive integer");
++  }
++  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
++    return errorResponse(req, 400, "invalid_currency", "currency must be a 3-letter code");
++  }
++
++  // Replay: return the original result.
++  const replay = await findOrderByKey(key);
++  if (replay) return replay;
++
++  const created = await createPayment(req);
++  if (created.status !== 201) return created;
++  const paymentId = String((created.body as { id: string }).id);
++
++  const orderId = randomUUID();
++  const [inserted] = await query(
++    "INSERT INTO orders (id, payment_id, idempotency_key) VALUES ($1, $2, $3) " +
++      "ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
++    [orderId, paymentId, key],
++  );
++  if (!inserted) {
++    // Lost a race with a concurrent request using the same key.
++    const original = await findOrderByKey(key);
++    if (original) return original;
++  }
++
++  return {
++    status: 201,
++    body: {
++      orderId,
++      receipt: `Paid ${formatMoney(amountMinor, currency.toUpperCase())}`,
++    },
++  };
++}
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -11,6 +11,7 @@
+ const flags: Record<string, boolean> = {
+   newDashboard: true,
+   ff_payments_instant_payout: false,
++  ff_payments_checkout: false,
+ };
+ 
+ export function isEnabled(flag: string): boolean {

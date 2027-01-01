@@ -1,0 +1,45 @@
+diff --git a/src/middleware/auth.ts b/src/middleware/auth.ts
+--- a/src/middleware/auth.ts
++++ b/src/middleware/auth.ts
+@@ -12,9 +12,13 @@
+ 
+ export type Handler = (req: ApiRequest) => Promise<ApiResponse>;
+ 
++function bearer(req: ApiRequest): string | undefined {
++  return req.headers.authorization?.replace(/^Bearer /, "");
++}
++
+ export function requireAuth(next: Handler): Handler {
+   return async (req) => {
+-    const token = req.headers.authorization?.replace(/^Bearer /, "");
++    const token = bearer(req);
+     if (!token || token !== process.env.API_TOKEN) {
+       return { status: 401, body: "unauthorized" };
+     }
+@@ -22,6 +26,19 @@
+   };
+ }
+ 
++// Dedicated scraper credential: only the token in METRICS_SCRAPE_TOKEN is accepted.
++// If the variable is unset or empty, every request is refused.
++export function requireMetricsAuth(next: Handler): Handler {
++  return async (req) => {
++    const token = bearer(req);
++    const expected = process.env.METRICS_SCRAPE_TOKEN;
++    if (!expected || !token || token !== expected) {
++      return { status: 401, body: "unauthorized" };
++    }
++    return next(req);
++  };
++}
++
+ async function health(): Promise<ApiResponse> {
+   return { status: 200, body: "ok" };
+ }
+@@ -32,5 +49,5 @@
+ 
+ export const routes: Record<string, Handler> = {
+   "GET /health": health,
+-  "GET /metrics": requireAuth(metrics),
++  "GET /metrics": requireMetricsAuth(metrics),
+ };

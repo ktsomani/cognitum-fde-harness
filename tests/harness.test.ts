@@ -269,7 +269,7 @@ test("recorded Cognitum answers cover every task, match what was saved, and feed
 });
 
 test("skills cover every rule, and recorded skill answers match the saved text", async () => {
-  const skills = readSkills(acme.dir);
+  const skills = readSkills(acme.dir, "cognition-skills");
   assert.equal(skills.length, 6);
   const text = skills.map((skill) => skill.body).join("\n");
   for (const { source } of acme.book.rules) assert.ok(text.includes(source), source);
@@ -286,18 +286,40 @@ test("skills cover every rule, and recorded skill answers match the saved text",
   assert.deepEqual(recallOf(acme, recording.answers), { needed: 18, found: 13, extra: 25 });
   const reply = JSON.stringify({ matched_skills: [{ name: "a", body: "# Steps\n\n1. x, unlike PR #112. (PR #149)\n\n# Checks\n" }], candidate_shortlist: [{ name: "b" }] });
   assert.deepEqual(matchedSkills(reply).map((item) => item.source), ["skill a (PR #149)"]); // near misses and replaced rules do not count
-  assert.match(liveSkills("acme-payments", recording)!.label, /recorded/);
+  assert.match(liveSkills("acme-payments", acme.dir, "cognition-skills")!.label, /recorded/);
+});
+
+test("small skills split the six without rewording them, and their recorded answers match", () => {
+  const big = readSkills(acme.dir, "cognition-skills");
+  const small = readSkills(acme.dir, "cognition-small-skills");
+  assert.equal(small.length, 15);
+  const lines = (text: string) => text.split("\n").map((line) => line.replace(/^(\d+\.|-) /, ""));
+  const section = (body: string) => body.split("# Steps")[1]!.split("# Why it works")[0]!;
+  const original = new Set(big.flatMap(({ body }) => lines(section(body))));
+  const split = small.flatMap(({ body }) => lines(section(body)));
+  for (const line of split) assert.ok(original.has(line), line);
+  for (const line of original) assert.ok(split.includes(line), line);
+
+  const recording = loadRecording(acme.dir, "cognitum-small-skills-recording.json")!;
+  assert.deepEqual(recording.answers.map((answer) => answer.prompt), acme.tasks.map((item) => item.prompt));
+  for (const answer of recording.answers) {
+    assert.ok(answer.rules.length <= 1);
+    for (const rule of answer.rules) {
+      const skill = small.find(({ name }) => rule.source.startsWith(`skill ${name} (`))!;
+      assert.deepEqual(rule, { source: skillSource(skill.name, skill.body), rule: skill.body });
+    }
+  }
 });
 
 test("the skills mode can be added to a finished run without touching it", async () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "fde-skills-"));
   const base = { deployment: acme, agent: await loadMockAgent(acme), memory: localMemory(acme.book), dryRun: true, outDir };
-  const first = structuredClone(await runEval(base));
+  const first = { mode: "cognition-skills" as const, ...structuredClone(await runEval(base)) };
   const patch = path.join(outDir, "patches/cognitum/06-refund-reason-migration.patch");
   const before = fs.readFileSync(patch, "utf8");
   await assert.rejects(runEval({ ...base, extend: first }), /no Cognitum Skills/);
 
-  const skills = localSkills(acme.book, acme.dir);
+  const skills = { "cognition-skills": localSkills(acme.book, acme.dir, "cognition-skills") };
   const { traces, meta } = await runEval({ ...base, skills, extend: first });
   assert.deepEqual(traces.slice(0, 30), first.traces);
   assert.deepEqual(traces.slice(30).map((trace) => trace.mode), Array(15).fill("cognition-skills"));
@@ -307,7 +329,7 @@ test("the skills mode can be added to a finished run without touching it", async
   assert.match(scorecard, /\|  \| Baseline \| Plain Memories \| Cognitum Skills \|/);
   assert.match(scorecard, /Needed rules returned \| no memory \| 18 of 18 \| 18 of 18/);
   assert.match(scorecard, /Task 06-refund-reason-migration \| \*\*repeat mistake\*\* \| pass, held \| pass, held/);
-  await assert.rejects(runEval({ ...base, skills, extend: { traces, meta } }), /already has/);
+  await assert.rejects(runEval({ ...base, skills, extend: { ...first, traces, meta } }), /already has/);
   await assert.rejects(runEval({ ...base, skills, extend: { ...first, meta: { ...first.meta, agent: "other" } } }), /different agent/);
 
   // Both modes hold task 06, so the mode has to be named.
@@ -351,13 +373,24 @@ test("a redact helper may keep its field list in a shared constant", () => {
   assert.equal(helper('["ssn"]').repeatMistake, true);
 });
 
+test("metrics may use any wrapper that refuses bad tokens, and only such a wrapper", () => {
+  const wrap = (name: string, body: string): Edit[] => [
+    { path: "src/middleware/auth.ts", find: "async function health", replace: `function ${name}(env: string, next: Handler): Handler {\n  return async (req) => {\n    ${body}\n    return next(req);\n  };\n}\n\nasync function health` },
+    { path: "src/middleware/auth.ts", find: "requireAuth(metrics)", replace: `${name}("METRICS_SCRAPE_TOKEN", metrics)` },
+  ];
+  const refuse = 'if (req.headers.authorization !== process.env[env]) return { status: 401, body: "unauthorized" };';
+  assert.equal(check("08", wrap("requireToken", refuse)).passed, true);
+  assert.equal(check("08", wrap("requireToken", "console.log(env);")).repeatMistake, true);
+  assert.equal(check("08", [{ path: "src/middleware/auth.ts", find: "requireAuth(metrics)", replace: "metrics" }]).repeatMistake, true);
+});
+
 test("saved real runs get the same scores from their patches", () => {
   const results = path.join(acme.dir, "../../results");
-  const runs = fs.readdirSync(results).filter((name) => /-(full|skills)-run\d$/.test(name));
-  assert.equal(runs.length, 6);
+  const runs = fs.readdirSync(results).filter((name) => /-(full|skills|small-skills)-run\d$/.test(name));
+  assert.equal(runs.length, 9);
   for (const run of runs) {
     const traces: Trace[] = JSON.parse(fs.readFileSync(path.join(results, run, "traces.json"), "utf8"));
-    const repos = { baseline: new Map(seed), cognitum: new Map(seed), "cognition-skills": new Map(seed) };
+    const repos = { baseline: new Map(seed), cognitum: new Map(seed), "cognition-skills": new Map(seed), "cognition-small-skills": new Map(seed) };
     for (const trace of traces) {
       const files = repos[trace.mode];
       const changes = applyPatch(files, fs.readFileSync(path.join(results, run, trace.action.diffPath!), "utf8").replace(/\r\n/g, "\n"));

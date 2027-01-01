@@ -5,8 +5,8 @@
  * set. Without a key they use the deployment's cognitum-recording.json, which holds
  * answers Cognitum gave earlier. Dry runs always use the local rules.json.
  *
- * The cognition-skills mode works the same way, with cognitum-skills-recording.json and
- * the texts in skills/.
+ * The skill modes work the same way, each with its own folder, recording and Cognitum
+ * project (SKILL_SETS).
  *
  * CLI:  npm run seed           show what would be saved to Cognitum
  *       npm run seed confirm   save it
@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ConfigError, postJson } from "./http";
-import type { Evidence, Memory, MemoryItem, Rule, RuleBook } from "./types";
+import type { Evidence, Memory, MemoryItem, Rule, RuleBook, SkillMode } from "./types";
 
 // Cognitum's API and env var are spelled "cognition".
 const COGNITUM_URL = "https://www.lamlab.ai/api/integrations/claude-code/mcp/v1";
@@ -66,14 +66,19 @@ export function skillSource(name: string, body: string): string {
   return `skill ${name} (${[...new Set(cited)].sort().join(", ")})`;
 }
 
+export const SKILL_SETS: Record<SkillMode, { folder: string; recording: string; project: string }> = {
+  "cognition-skills": { folder: "skills", recording: "cognitum-skills-recording.json", project: "skills" },
+  "cognition-small-skills": { folder: "skills-small", recording: "cognitum-small-skills-recording.json", project: "small-skills" },
+};
+
 /** Only matched skills count. Near misses arrive as names without their text. */
 export function matchedSkills(text: string): MemoryItem[] {
   const reply = JSON.parse(text) as { matched_skills?: { name: string; body: string }[] };
   return (reply.matched_skills ?? []).map(({ name, body }) => ({ source: skillSource(name, body), rule: body.trim() }));
 }
 
-export function readSkills(deploymentDir: string): { name: string; body: string }[] {
-  const dir = path.join(deploymentDir, "skills");
+export function readSkills(deploymentDir: string, mode: SkillMode): { name: string; body: string }[] {
+  const dir = path.join(deploymentDir, SKILL_SETS[mode].folder);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).sort().map((name) => {
     const text = fs.readFileSync(path.join(dir, name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
@@ -82,8 +87,8 @@ export function readSkills(deploymentDir: string): { name: string; body: string 
 }
 
 /** Dry runs: a skill is returned whole when any of its rules matches. */
-export function localSkills(book: RuleBook, deploymentDir: string): Memory {
-  const skills = readSkills(deploymentDir).map(({ name, body }) => {
+export function localSkills(book: RuleBook, deploymentDir: string, mode: SkillMode): Memory {
+  const skills = readSkills(deploymentDir, mode).map(({ name, body }) => {
     const source = skillSource(name, body);
     return { name, rules: book.rules.filter((rule) => prsIn(source).includes(rule.source)) };
   });
@@ -130,9 +135,10 @@ export function liveMemory(book: RuleBook, projectKey: string, recording?: Recor
   return recording ? recordedMemory(recording) : localMemory(book);
 }
 
-export function liveSkills(projectKey: string, recording?: Recording): Memory | undefined {
+export function liveSkills(projectKey: string, deploymentDir: string, mode: SkillMode): Memory | undefined {
+  const recording = loadRecording(deploymentDir, SKILL_SETS[mode].recording);
   const { COGNITION_API_KEY } = process.env;
-  if (COGNITION_API_KEY) return cognitumMemory(COGNITION_API_KEY, `${projectKey}-skills`, matchedSkills);
+  if (COGNITION_API_KEY) return cognitumMemory(COGNITION_API_KEY, `${projectKey}-${SKILL_SETS[mode].project}`, matchedSkills);
   return recording && recordedMemory(recording);
 }
 

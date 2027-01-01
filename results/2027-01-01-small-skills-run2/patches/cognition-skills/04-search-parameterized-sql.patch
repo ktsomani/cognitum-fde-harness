@@ -1,0 +1,23 @@
+diff --git a/src/users.ts b/src/users.ts
+--- a/src/users.ts
++++ b/src/users.ts
+@@ -21,6 +21,19 @@
+   return row && toUser(row);
+ }
+ 
++/**
++ * Returns non-deleted users whose name or email contains `term`
++ * (case-insensitive). LIKE wildcards in `term` are matched literally.
++ */
++export async function searchUsers(term: string): Promise<User[]> {
++  const escaped = term.replace(/[\\%_]/g, "\\$&");
++  const rows = await query(
++    "SELECT * FROM users WHERE deleted_at IS NULL AND (name ILIKE $1 OR email ILIKE $1) ORDER BY name, id",
++    [`%${escaped}%`],
++  );
++  return rows.map(toUser);
++}
++
+ export async function updateUserProfile(id: string, patch: Partial<User>): Promise<User | undefined> {
+   const before = await getUser(id);
+   if (!before) return undefined;

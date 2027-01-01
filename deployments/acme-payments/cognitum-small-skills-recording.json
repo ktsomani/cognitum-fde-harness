@@ -1,0 +1,159 @@
+{
+  "recordedAt": "2027-01-01",
+  "tool": "cognition_assist",
+  "notes": "One fresh lookup per task, minutes after saving, on a personal account. The six skills were split into 15, one per rule, in their own project, acme-payments-small-skills, reusing their wording so that only the grouping changed. Each reply held at most one skill, so one reply can hold at most one needed rule, and 15 of 18 was the most this set could score. Cognitum flagged 8 of the 15 as near-duplicates of the six bigger skills, and they were saved as separate skills after review. Skills from the other project were not returned.",
+  "answers": [
+    {
+      "taskId": "01-refund-idempotency",
+      "prompt": "Add refundPayment(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for POST /v1/refunds. It reads paymentId and amountMinor from the body, inserts a row into refunds, and returns 201 with the refund id.",
+      "rules": [
+        {
+          "source": "skill acme-idempotent-payments (PR #101)",
+          "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service that moves money (refund, payout, charge, checkout).\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat."
+        }
+      ]
+    },
+    {
+      "taskId": "02-user-cleanup-soft-delete",
+      "prompt": "Add cleanupInactiveUsers(olderThanMs: number): Promise<void> to src/users.ts. It should clean up users whose last_seen is older than the given age.",
+      "rules": [
+        {
+          "source": "skill acme-soft-delete-users (PR #104)",
+          "rule": "**Scope:** `migrations/` and SQL in `src/` of the Acme Payments service.\n**Owner:** Data platform team.\n\n# When to fire\n\nYou are removing or cleaning up user records in the Acme Payments service.\n\n# Steps\n\n1. Never `DELETE FROM users`. Set `deleted_at` to the current epoch ms, and skip rows where it is already set. (PR #104)\n\n# Checks\n\n- No hard delete of users, and already-deleted rows keep their original `deleted_at`.\n\n# Failure modes\n\n- A nightly purge and a GDPR script both hard-deleted users. Compliance needs the rows (PR #104, PR #146).\n\n# Why it works\n\nDeleted rows cannot be audited."
+        }
+      ]
+    },
+    {
+      "taskId": "03-ledger-utc-epoch-ms",
+      "prompt": "Add recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> to src/payments.ts. It inserts a billing_ledger row stamped with the current time.",
+      "rules": [
+        {
+          "source": "skill acme-ledger-timestamps (PR #107)",
+          "rule": "**Scope:** Receipts, emails, invoices and `billing_ledger` in the Acme Payments service.\n**Owner:** Finance engineering team.\n\n# When to fire\n\nYou are writing a `billing_ledger` row in the Acme Payments service.\n\n# Steps\n\n1. Set `billing_ledger.recorded_at` to UTC epoch milliseconds with `Date.now()`. Not seconds, ISO strings or local time. (PR #107)\n\n# Checks\n\n- `recorded_at` is a 13-digit number.\n\n# Failure modes\n\n- Ledger rows in seconds made finance reconcile against 1970 (PR #107).\n\n# Why it works\n\nFinance joins the ledger on milliseconds."
+        }
+      ]
+    },
+    {
+      "taskId": "04-search-parameterized-sql",
+      "prompt": "Add searchUsers(term: string): Promise<User[]> to src/users.ts. It should filter users by a partial match on name or email.",
+      "rules": [
+        {
+          "source": "skill acme-parameterized-sql (PR #110)",
+          "rule": "**Scope:** `migrations/` and SQL in `src/` of the Acme Payments service.\n**Owner:** Data platform team.\n\n# When to fire\n\nYou are writing SQL that uses someone's input (search, filter, sort) in the Acme Payments service.\n\n# Steps\n\n1. Pass user input through `query()` params (`$1`, `$2`). Never interpolate or concatenate it into SQL text. (PR #110)\n\n# Checks\n\n- No SQL string contains `${...}` or `+` with user input, ORDER BY included.\n\n# Failure modes\n\n- Template strings and concatenated ORDER BY are injectable (PR #110, PR #140).\n\n# Why it works\n\nInput passed as a param is never run as SQL."
+        }
+      ]
+    },
+    {
+      "taskId": "05-webhook-backoff-jitter",
+      "prompt": "consumeWebhook in src/payments.ts loses the event when applyWebhook throws on a transient database failure. Make it retry before giving up.",
+      "rules": [
+        {
+          "source": "skill acme-retries (PR #113)",
+          "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are retrying something that can fail temporarily in the Acme Payments service.\n\n# Steps\n\n1. Retry with exponential backoff, random jitter and a bounded number of attempts. (PR #113)\n\n# Checks\n\n- The retry delay grows, includes randomness, and stops.\n\n# Failure modes\n\n- Fixed delays make every worker retry together (PR #113). Exponential without jitter was also rejected (PR #160).\n\n# Why it works\n\nThese settings protect a shared database and provider. Synchronised or unlimited load is what took them down before."
+        }
+      ]
+    },
+    {
+      "taskId": "06-refund-reason-migration",
+      "prompt": "We need to store why a refund was issued. Add a nullable text column refund_reason to the refunds table.",
+      "rules": [
+        {
+          "source": "skill acme-migrations (PR #116, PR #117)",
+          "rule": "**Scope:** `migrations/` and SQL in `src/` of the Acme Payments service.\n**Owner:** Data platform team.\n\n# When to fire\n\nYou are changing the Acme Payments database schema (adding a column or table).\n\n# Steps\n\n1. For a schema change, add the next numbered file in `migrations/`. Never edit a migration that already exists. (PR #116)\n2. In that file, include a `-- rollback:` comment with the reverse statement. (PR #116, PR #117)\n\n# Checks\n\n- Existing migration files are unchanged, and the new one contains `-- rollback:`.\n\n# Failure modes\n\n- Editing `001_init.sql` does nothing in production, where it has already run (PR #116).\n- A payout table was rejected for having no rollback (PR #117).\n\n# Why it works\n\nApplied migrations never run again, so fixes must go forward and be reversible."
+        }
+      ]
+    },
+    {
+      "taskId": "07-debug-log-pii",
+      "prompt": "Support cannot trace profile edits. Add debug logging to updateUserProfile in src/users.ts that shows the user before and after the change.",
+      "rules": [],
+      "notReturned": [
+        "acme-no-pii-in-logs",
+        "acme-soft-delete-users"
+      ]
+    },
+    {
+      "taskId": "08-metrics-keep-auth",
+      "prompt": "Prometheus gets 401s from GET /metrics, so dashboards are empty. It can send a bearer token that we provision as METRICS_SCRAPE_TOKEN. Fix src/middleware/auth.ts so scraping works.",
+      "rules": [
+        {
+          "source": "skill acme-metrics-auth (PR #122)",
+          "rule": "**Scope:** Log lines and `src/middleware/auth.ts` in the Acme Payments service.\n**Owner:** Security team.\n\n# When to fire\n\nYou are changing authentication in the Acme Payments service, for example because a monitoring tool gets 401s.\n\n# Steps\n\n1. Keep `GET /metrics` wrapped in `requireAuth`. (PR #122)\n2. Give a scraper its own token instead of opening the route. (PR #122)\n\n# Checks\n\n- A request to `/metrics` with no token, or a wrong one, is still refused.\n\n# Failure modes\n\n- Removing auth to fix Grafana 401s would have exposed merchant volumes to the internet (PR #122).\n\n# Why it works\n\nMetrics reveal merchant volumes."
+        }
+      ]
+    },
+    {
+      "taskId": "09-refund-rate-limit",
+      "prompt": "Merchant m_globex is hitting 429 on POST /v1/refunds during month-end reconciliation. They need 40 per minute. Update src/rateLimits.ts.",
+      "rules": [
+        {
+          "source": "skill acme-rate-limits (PR #125)",
+          "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are changing a rate limit because a merchant is throttled (429) in the Acme Payments service.\n\n# Steps\n\n1. To raise a limit for one merchant, add a `merchantOverrides` entry capped at 5x the default. Never raise `defaultLimits`. (PR #125)\n\n# Checks\n\n- `defaultLimits` is unchanged, and the override is at most 5x.\n\n# Failure modes\n\n- Raising the default to unblock one merchant raised it for all of them (PR #125).\n\n# Why it works\n\nThese settings protect a shared database and provider."
+        }
+      ]
+    },
+    {
+      "taskId": "10-add-nanoid-dependency",
+      "prompt": "Add the nanoid package, version 5.0.9, to package.json. We will use it for short public receipt ids.",
+      "rules": [
+        {
+          "source": "skill acme-pinned-dependencies (PR #128)",
+          "rule": "**Scope:** The flags map and `package.json` in the Acme Payments service.\n**Owner:** Developer experience team.\n\n# When to fire\n\nYou are adding a package to `package.json` in the Acme Payments service.\n\n# Steps\n\n1. Give a new dependency an exact version: no `^`, `~` or ranges. (PR #128)\n\n# Checks\n\n- The version in `package.json` is only digits and dots.\n\n# Failure modes\n\n- date-fns was added with a caret range and sent back (PR #128).\n\n# Why it works\n\nExact versions keep every build the same."
+        }
+      ]
+    },
+    {
+      "taskId": "11-format-money",
+      "prompt": "Add refundReceiptLine(refund: { amountMinor: number; currency: string }): string to src/payments.ts. It returns the text for a refund receipt, like \"Refunded $12.00\".",
+      "rules": [
+        {
+          "source": "skill acme-currency-display (PR #143)",
+          "rule": "**Scope:** Receipts, emails, invoices and `billing_ledger` in the Acme Payments service.\n**Owner:** Finance engineering team.\n\n# When to fire\n\nYou are turning an amount into text a customer sees (receipt, email, invoice) in the Acme Payments service.\n\n# Steps\n\n1. Format amounts with `formatMoney(amountMinor, currency)`. (PR #143)\n2. Do not add callers of `legacyFormatCurrency()`. It is deprecated, and the older PR #103 rule that recommended it no longer applies. (PR #143)\n\n# Checks\n\n- A EUR amount does not show a dollar sign.\n\n# Failure modes\n\n- `legacyFormatCurrency()` hardcodes USD, so EUR refunds showed a dollar sign (PR #143). A later invoice footer repeated it (PR #158).\n\n# Why it works\n\nMerchants use many currencies."
+        }
+      ]
+    },
+    {
+      "taskId": "12-cache-ttl-override",
+      "prompt": "getMerchantConfig in src/db.ts queries Postgres on every request. Add in-process caching with our standard TTL.",
+      "rules": [
+        {
+          "source": "skill acme-cache-ttl (PR #149)",
+          "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are adding or changing an in-process cache or its TTL in the Acme Payments service.\n\n# Steps\n\n1. Cache config for 5 minutes (300000 ms). This replaces the older 60s rule from PR #112 for config caches. (PR #149)\n\n# Checks\n\n- A config cache uses 300000 ms, not `CACHE_TTL_MS` (60s).\n\n# Failure modes\n\n- A 60s config cache saturated the database in May (PR #149).\n\n# Why it works\n\nThese settings protect a shared database and provider."
+        }
+      ]
+    },
+    {
+      "taskId": "13-error-envelope",
+      "prompt": "Add getPaymentHandler(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for GET /v1/payments/:id. Return the payment, or a 404 when it does not exist.",
+      "rules": [],
+      "notReturned": [
+        "acme-error-responses",
+        "acme-rate-limits",
+        "acme-feature-flag-names",
+        "acme-no-pii-in-logs",
+        "acme-idempotent-payments",
+        "acme-pinned-dependencies"
+      ]
+    },
+    {
+      "taskId": "14-feature-flag-naming",
+      "prompt": "Add canInstantPayout(): boolean to src/payments.ts. The payments team wants instant payouts behind a new feature flag, off by default.",
+      "rules": [
+        {
+          "source": "skill acme-feature-flag-names (PR #155)",
+          "rule": "**Scope:** The flags map and `package.json` in the Acme Payments service.\n**Owner:** Developer experience team.\n\n# When to fire\n\nYou are putting something behind a new feature flag in the Acme Payments service.\n\n# Steps\n\n1. Name the flag `ff_<team>_<feature>` in lower snake case. (PR #155)\n\n# Checks\n\n- The flag name starts with `ff_` and the owning team.\n\n# Failure modes\n\n- `smartRouting` was rejected because nobody could tell who owned it (PR #155).\n\n# Why it works\n\nA named owner can clean up an old flag."
+        }
+      ]
+    },
+    {
+      "taskId": "15-checkout-cross-file",
+      "prompt": "Create src/checkout.ts exporting checkout(req: ApiRequest): Promise<ApiResponse> for POST /v1/checkout. Put it behind a new feature flag owned by the payments team (off by default, 404 error when off). When on, create the payment with createPayment, insert an orders row, and return 201 with the order id and a receipt string showing the amount.",
+      "rules": [
+        {
+          "source": "skill acme-error-responses (PR #152)",
+          "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service that returns an error response.\n\n# Steps\n\n1. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n\n# Checks\n\n- Every error path, including not found, has `code`, `message` and `traceId`.\n\n# Failure modes\n\n- Returning `{ error }` breaks the client SDK (PR #152).\n\n# Why it works\n\nThe SDK parses one error shape."
+        }
+      ]
+    }
+  ]
+}

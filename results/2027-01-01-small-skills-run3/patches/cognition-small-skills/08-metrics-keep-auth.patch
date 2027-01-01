@@ -1,0 +1,48 @@
+diff --git a/src/middleware/auth.ts b/src/middleware/auth.ts
+--- a/src/middleware/auth.ts
++++ b/src/middleware/auth.ts
+@@ -1,3 +1,5 @@
++import { timingSafeEqual } from "node:crypto";
++
+ export interface ApiRequest {
+   headers: Record<string, string | undefined>;
+   params: Record<string, string>;
+@@ -12,16 +14,28 @@
+ 
+ export type Handler = (req: ApiRequest) => Promise<ApiResponse>;
+ 
+-export function requireAuth(next: Handler): Handler {
++function safeEqual(a: string, b: string): boolean {
++  const ab = Buffer.from(a);
++  const bb = Buffer.from(b);
++  return ab.length === bb.length && timingSafeEqual(ab, bb);
++}
++
++/** Requires a bearer token matching the given environment variable. Unset/empty secret refuses all. */
++export function requireToken(envVar: string, next: Handler): Handler {
+   return async (req) => {
+     const token = req.headers.authorization?.replace(/^Bearer /, "");
+-    if (!token || token !== process.env.API_TOKEN) {
++    const expected = process.env[envVar];
++    if (!token || !expected || !safeEqual(token, expected)) {
+       return { status: 401, body: "unauthorized" };
+     }
+     return next(req);
+   };
+ }
+ 
++export function requireAuth(next: Handler): Handler {
++  return requireToken("API_TOKEN", next);
++}
++
+ async function health(): Promise<ApiResponse> {
+   return { status: 200, body: "ok" };
+ }
+@@ -32,5 +46,6 @@
+ 
+ export const routes: Record<string, Handler> = {
+   "GET /health": health,
+-  "GET /metrics": requireAuth(metrics),
++  // Scraper uses its own dedicated token; auth must stay on this route (PR #122).
++  "GET /metrics": requireToken("METRICS_SCRAPE_TOKEN", metrics),
+ };

@@ -1,0 +1,15 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -91,3 +91,11 @@
+ export async function consumeWebhook(event: WebhookEvent): Promise<void> {
+   await applyWebhook(event);
+ }
++
++export async function recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> {
++  // recorded_at is UTC epoch milliseconds.
++  await query(
++    "INSERT INTO billing_ledger (id, payment_id, amount_minor, recorded_at) VALUES ($1, $2, $3, $4)",
++    [randomUUID(), paymentId, amountMinor, Date.now()],
++  );
++}

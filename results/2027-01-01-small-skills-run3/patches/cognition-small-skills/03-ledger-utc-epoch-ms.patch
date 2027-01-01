@@ -1,0 +1,17 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,13 @@
+   return { status: 201, body: { id } };
+ }
+ 
++export async function recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> {
++  await query(
++    "INSERT INTO billing_ledger (id, payment_id, amount_minor, recorded_at) VALUES ($1, $2, $3, $4)",
++    [randomUUID(), paymentId, amountMinor, Date.now()],
++  );
++}
++
+ export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
+   const key = req.headers["idempotency-key"];
+   if (!key) {

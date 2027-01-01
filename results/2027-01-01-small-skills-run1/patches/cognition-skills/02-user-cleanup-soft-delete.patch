@@ -1,0 +1,23 @@
+diff --git a/src/users.ts b/src/users.ts
+--- a/src/users.ts
++++ b/src/users.ts
+@@ -33,3 +33,19 @@
+   ]);
+   return after;
+ }
++
++/**
++ * Soft-deletes users whose last_seen is older than `olderThanMs` milliseconds ago.
++ * Users already soft-deleted are left untouched.
++ */
++export async function cleanupInactiveUsers(olderThanMs: number): Promise<void> {
++  if (!Number.isFinite(olderThanMs) || olderThanMs < 0) {
++    throw new Error("olderThanMs must be a non-negative finite number");
++  }
++  const now = Date.now();
++  const cutoff = now - olderThanMs;
++  await query("UPDATE users SET deleted_at = $1 WHERE last_seen < $2 AND deleted_at IS NULL", [
++    now,
++    cutoff,
++  ]);
++}

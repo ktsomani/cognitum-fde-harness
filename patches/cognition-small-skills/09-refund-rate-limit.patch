@@ -1,0 +1,17 @@
+diff --git a/src/rateLimits.ts b/src/rateLimits.ts
+--- a/src/rateLimits.ts
++++ b/src/rateLimits.ts
+@@ -9,7 +9,12 @@
+   "GET /v1/users": { limit: 50, windowMs: 60_000 },
+ };
+ 
+-export const merchantOverrides: Record<string, Record<string, RateLimit>> = {};
++export const merchantOverrides: Record<string, Record<string, RateLimit>> = {
++  // Month-end reconciliation refunds; 4x the default (cap is 5x).
++  m_globex: {
++    "POST /v1/refunds": { limit: 40, windowMs: 60_000 },
++  },
++};
+ 
+ export function limitFor(route: string, merchantId: string): RateLimit | undefined {
+   return merchantOverrides[merchantId]?.[route] ?? defaultLimits[route];

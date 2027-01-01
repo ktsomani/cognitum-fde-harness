@@ -10,7 +10,7 @@
     {
       "kind": "matches",
       "decl": "routes",
-      "pattern": "\"GET /metrics\":\\s*require\\w*Auth\\w*\\(",
+      "pattern": "\"GET /metrics\":\\s*(?:require\\w*Auth\\w*\\(|(require\\w+)\\([\\s\\S]*?function \\1\\((?:(?!\\n(?:export )?(?:async )?function )[\\s\\S])*?401)",
       "why": "the metrics route is still authenticated",
       "rejectedIn": 122
     },

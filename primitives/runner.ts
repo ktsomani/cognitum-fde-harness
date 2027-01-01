@@ -1,8 +1,9 @@
 /**
- * Runs every task in order, once per mode: baseline, cognitum (plain memories), cognition-skills.
+ * Runs every task in order, once per mode: baseline, cognitum (plain memories),
+ * cognition-skills and cognition-small-skills.
  *
  *   npm run eval -- --dry-run          scripted agent, no network
- *   npm run eval                       live agent and memory from env vars (45 model calls)
+ *   npm run eval                       live agent and memory from env vars (60 model calls)
  *   npm run eval:claude                the same, using your Claude Code login
  *   npm run eval -- --dry-run 01 06    only some tasks
  *   npm run eval:claude cognition-skills   add that mode to the run already in this folder
@@ -18,7 +19,7 @@ import { GovernanceGate } from "./gate";
 import { ConfigError } from "./http";
 import { liveMemory, liveSkills, loadRecording, localMemory, localSkills, prsIn, recordedMemory } from "./memory";
 import { LABELS, modesIn, renderTable, summarize, verdicts, writeScorecard } from "./scorecard";
-import { MODES, type Agent, type Evidence, type Memory, type MockAgent, type Mode, type Recall, type RuleBook, type RunMeta, type Task, type Trace } from "./types";
+import { isSkillMode, MODES, SKILL_MODES, type Agent, type Evidence, type Memory, type MockAgent, type Mode, type Recall, type RuleBook, type RunMeta, type SkillMode, type Task, type Trace } from "./types";
 import { createPatch, readFiles, resolveEdits, writeChanges } from "./workspace";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,10 +50,10 @@ export interface RunOptions {
   deployment: Deployment;
   agent: Agent;
   memory: Memory;
-  /** Leave out to skip the cognition-skills mode. */
-  skills?: Memory;
-  /** A finished run to extend: only the cognition-skills mode is run, and everything else is kept as it is. */
-  extend?: { traces: Trace[]; meta: RunMeta };
+  /** A skill mode runs only when its memory is given. */
+  skills?: Partial<Record<SkillMode, Memory>>;
+  /** A finished run to extend: only this skill mode is run, and everything else is kept as it is. */
+  extend?: { mode: SkillMode; traces: Trace[]; meta: RunMeta };
   dryRun: boolean;
   outDir: string;
   onProgress?: (message: string) => void;
@@ -74,14 +75,15 @@ export function addRecall(total: Recall | undefined, task: Task, returned: Evide
 
 export async function runEval(options: RunOptions): Promise<{ traces: Trace[]; meta: RunMeta }> {
   const { deployment, agent, outDir, extend } = options;
-  const modes: Mode[] = extend ? ["cognition-skills"] : MODES.filter((mode) => mode !== "cognition-skills" || options.skills);
+  const modes: Mode[] = extend ? [extend.mode] : MODES.filter((mode) => !isSkillMode(mode) || options.skills?.[mode]);
   if (extend) checkExtend(extend, options);
   const meta: RunMeta = {
     customer: deployment.book.customer,
     deployment: deployment.name,
     agent: agent.label,
     memory: extend?.meta.memory ?? options.memory.label,
-    ...(options.skills && { skills: options.skills.label }),
+    skills: options.skills?.["cognition-skills"]?.label ?? extend?.meta.skills,
+    smallSkills: options.skills?.["cognition-small-skills"]?.label ?? extend?.meta.smallSkills,
     recall: { ...extend?.meta.recall },
     dryRun: options.dryRun,
     finishedAt: "",
@@ -112,11 +114,11 @@ export async function runEval(options: RunOptions): Promise<{ traces: Trace[]; m
   return { traces, meta };
 }
 
-function checkExtend({ traces, meta }: { traces: Trace[]; meta: RunMeta }, options: RunOptions): void {
+function checkExtend({ mode: added, traces, meta }: NonNullable<RunOptions["extend"]>, options: RunOptions): void {
   const tasks = options.deployment.tasks.map((task) => task.id).join();
   const ran = (mode: Mode) => traces.filter((trace) => trace.mode === mode).map((trace) => trace.taskId).join();
-  if (!options.skills) throw new ConfigError("no Cognitum Skills are available for this deployment");
-  if (traces.some((trace) => trace.mode === "cognition-skills")) throw new ConfigError("this run already has a cognition-skills mode");
+  if (!options.skills?.[added]) throw new ConfigError("no Cognitum Skills are available for this deployment");
+  if (traces.some((trace) => trace.mode === added)) throw new ConfigError(`this run already has a ${added} mode`);
   if (ran("baseline") !== tasks || ran("cognitum") !== tasks) throw new ConfigError("the run in this folder covers different tasks");
   if (meta.dryRun !== options.dryRun || meta.agent !== options.agent.label) {
     throw new ConfigError(`the run in this folder used a different agent (${meta.agent})`);
@@ -138,7 +140,7 @@ async function runTask(mode: Mode, task: Task, repoDir: string, options: RunOpti
   };
 
   try {
-    const memory = { baseline: undefined, cognitum: options.memory, "cognition-skills": options.skills }[mode];
+    const memory = isSkillMode(mode) ? options.skills?.[mode] : mode === "cognitum" ? options.memory : undefined;
     const rules = memory ? await memory.lookup(task.prompt) : [];
     if (memory) meta.recall![mode] = addRecall(meta.recall![mode], task, rules, book);
     // A new session per task: the agent only sees the repo, the task and `rules`.
@@ -207,8 +209,8 @@ async function main(): Promise<void> {
   // Other options are plain arguments or env vars, because npm would swallow them the same way.
   const dryRun = values["dry-run"] ?? process.env.npm_config_dry_run === "true";
   const deployment = loadDeployment(process.env.HARNESS_DEPLOYMENT || "acme-payments");
-  const extending = positionals[0] === "cognition-skills";
-  if (extending && positionals.length > 1) throw new Error("cognition-skills runs the same tasks as the run it extends, so give no task numbers");
+  const extending = isSkillMode(positionals[0]) ? positionals[0] : undefined;
+  if (extending && positionals.length > 1) throw new Error("a skill mode runs the same tasks as the run it extends, so give no task numbers");
   if (positionals.length && !extending) {
     const wanted = positionals.map((id) => id.padStart(2, "0"));
     deployment.tasks = deployment.tasks.filter((task) => wanted.includes(task.id.slice(0, 2)));
@@ -217,13 +219,15 @@ async function main(): Promise<void> {
   const live = () => (values["claude-code"] ? claudeCodeAgent() : liveAgent());
   const agent = dryRun ? await loadMockAgent(deployment) : live();
   const memory = dryRun ? localMemory(deployment.book) : liveMemory(deployment.book, deployment.name, loadRecording(deployment.dir));
-  const skills = dryRun
-    ? localSkills(deployment.book, deployment.dir)
-    : liveSkills(deployment.name, loadRecording(deployment.dir, "cognitum-skills-recording.json"));
-  const extend = extending ? loadRun(process.cwd(), deployment) : undefined;
-  const modes = extending ? "cognition-skills only" : `${skills ? 3 : 2} modes`;
+  const skills: Partial<Record<SkillMode, Memory>> = {};
+  for (const mode of extending ? [extending] : SKILL_MODES) {
+    const found = dryRun ? localSkills(deployment.book, deployment.dir, mode) : liveSkills(deployment.name, deployment.dir, mode);
+    if (found) skills[mode] = found;
+  }
+  const extend = extending ? { mode: extending, ...loadRun(process.cwd(), deployment) } : undefined;
+  const modes = extending ? `${extending} only` : `${2 + Object.keys(skills).length} modes`;
   console.log(`${deployment.book.customer}: ${deployment.tasks.length} tasks x ${modes}`);
-  console.log(`Agent: ${agent.label}. Memory: ${memory.label}. Skills: ${skills?.label ?? "none"}.\n`);
+  console.log(`Agent: ${agent.label}. Memory: ${memory.label}. Skills: ${Object.values(skills)[0]?.label ?? "none"}.\n`);
 
   const { traces, meta } = await runEval({
     deployment,

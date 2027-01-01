@@ -1,6 +1,10 @@
-/** `cognitum` holds the rules as plain memories, `cognition-skills` as Cognitum Skills. */
-export const MODES = ["baseline", "cognitum", "cognition-skills"] as const;
+/** `cognitum` holds the rules as plain memories, `cognition-skills` as a few Cognitum Skills,
+ * `cognition-small-skills` as one skill per rule. */
+export const SKILL_MODES = ["cognition-skills", "cognition-small-skills"] as const;
+export const MODES = ["baseline", "cognitum", ...SKILL_MODES] as const;
 export type Mode = (typeof MODES)[number];
+export type SkillMode = (typeof SKILL_MODES)[number];
+export const isSkillMode = (mode: string | undefined): mode is SkillMode => SKILL_MODES.some((known) => known === mode);
 
 export interface Rule {
   id: string;
@@ -135,6 +139,7 @@ export interface RunMeta {
   memory: string;
   /** Where the cognition-skills mode got its skills. */
   skills?: string;
+  smallSkills?: string;
   recall?: Partial<Record<Mode, Recall>>;
   dryRun: boolean;
   finishedAt: string;

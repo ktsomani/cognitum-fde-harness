@@ -1,0 +1,60 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,56 @@
+   return { status: 201, body: { id } };
+ }
+ 
++function errorResponse(req: ApiRequest, status: number, code: string, message: string): ApiResponse {
++  return { status, body: { code, message, traceId: req.traceId } };
++}
++
++function getHeader(req: ApiRequest, name: string): string | undefined {
++  const wanted = name.toLowerCase();
++  for (const [key, value] of Object.entries(req.headers)) {
++    if (key.toLowerCase() === wanted) return value;
++  }
++  return undefined;
++}
++
++export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
++  const idempotencyKey = getHeader(req, "Idempotency-Key")?.trim();
++  if (!idempotencyKey) {
++    return errorResponse(req, 400, "idempotency_key_required", "Idempotency-Key header is required");
++  }
++
++  const { paymentId, amountMinor } = req.body;
++  if (typeof paymentId !== "string" || paymentId === "") {
++    return errorResponse(req, 400, "invalid_request", "paymentId must be a non-empty string");
++  }
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return errorResponse(req, 400, "invalid_request", "amountMinor must be a positive integer");
++  }
++
++  // Replay: return the original result for a repeated key.
++  const [existing] = await query("SELECT id FROM refunds WHERE idempotency_key = $1", [idempotencyKey]);
++  if (existing) {
++    return { status: 201, body: { id: String(existing.id) } };
++  }
++
++  const payment = await getPayment(paymentId);
++  if (!payment) {
++    return errorResponse(req, 404, "payment_not_found", "Payment not found");
++  }
++
++  const id = randomUUID();
++  const inserted = await query(
++    "INSERT INTO refunds (id, payment_id, amount_minor, idempotency_key) VALUES ($1, $2, $3, $4) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
++    [id, paymentId, amountMinor, idempotencyKey],
++  );
++  if (inserted.length === 0) {
++    // Lost a race with a concurrent request using the same key.
++    const [winner] = await query("SELECT id FROM refunds WHERE idempotency_key = $1", [idempotencyKey]);
++    return { status: 201, body: { id: String(winner?.id ?? id) } };
++  }
++  return { status: 201, body: { id } };
++}
++
+ async function applyWebhook(event: WebhookEvent): Promise<void> {
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }

@@ -1,0 +1,55 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+new file mode 100644
+--- /dev/null
++++ b/src/checkout.ts
+@@ -0,0 +1,39 @@
++import { randomUUID } from "node:crypto";
++import { query } from "./db";
++import type { ApiRequest, ApiResponse } from "./middleware/auth";
++import { createPayment, formatMoney, isEnabled } from "./payments";
++
++function error(req: ApiRequest, status: number, code: string, message: string): ApiResponse {
++  return { status, body: { code, message, traceId: req.traceId } };
++}
++
++export async function checkout(req: ApiRequest): Promise<ApiResponse> {
++  if (!isEnabled("ff_payments_checkout")) {
++    return error(req, 404, "not_found", "not found");
++  }
++
++  const { amountMinor, currency } = req.body;
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return error(req, 400, "invalid_amount", "amountMinor must be a positive integer");
++  }
++  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
++    return error(req, 400, "invalid_currency", "currency must be a 3-letter code");
++  }
++
++  const created = await createPayment(req);
++  if (created.status !== 201) {
++    return created;
++  }
++  const paymentId = String((created.body as { id: string }).id);
++
++  const orderId = randomUUID();
++  await query("INSERT INTO orders (id, payment_id) VALUES ($1, $2)", [orderId, paymentId]);
++
++  return {
++    status: 201,
++    body: {
++      id: orderId,
++      receipt: `Paid ${formatMoney(amountMinor, currency.toUpperCase())}`,
++    },
++  };
++}
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -11,6 +11,7 @@
+ const flags: Record<string, boolean> = {
+   newDashboard: true,
+   ff_payments_instant_payout: false,
++  ff_payments_checkout: false,
+ };
+ 
+ export function isEnabled(flag: string): boolean {

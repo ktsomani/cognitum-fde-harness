@@ -1,0 +1,45 @@
+diff --git a/src/middleware/auth.ts b/src/middleware/auth.ts
+--- a/src/middleware/auth.ts
++++ b/src/middleware/auth.ts
+@@ -1,3 +1,5 @@
++import { createHash, timingSafeEqual } from "node:crypto";
++
+ export interface ApiRequest {
+   headers: Record<string, string | undefined>;
+   params: Record<string, string>;
+@@ -12,10 +14,24 @@
+ 
+ export type Handler = (req: ApiRequest) => Promise<ApiResponse>;
+ 
+-export function requireAuth(next: Handler): Handler {
++function safeEqual(a: string, b: string): boolean {
++  const ha = createHash("sha256").update(a).digest();
++  const hb = createHash("sha256").update(b).digest();
++  return timingSafeEqual(ha, hb);
++}
++
++/**
++ * Requires a bearer token matching API_TOKEN, or any token returned by
++ * `extraTokens` (evaluated per request). Unset/empty tokens never match.
++ */
++export function requireAuth(next: Handler, extraTokens: () => (string | undefined)[] = () => []): Handler {
+   return async (req) => {
+-    const token = req.headers.authorization?.replace(/^Bearer /, "");
+-    if (!token || token !== process.env.API_TOKEN) {
++    const header = req.headers.authorization ?? req.headers.Authorization;
++    const token = header?.replace(/^Bearer /, "");
++    const accepted = [process.env.API_TOKEN, ...extraTokens()].filter(
++      (t): t is string => typeof t === "string" && t !== "",
++    );
++    if (!token || !accepted.some((t) => safeEqual(token, t))) {
+       return { status: 401, body: "unauthorized" };
+     }
+     return next(req);
+@@ -32,5 +48,6 @@
+ 
+ export const routes: Record<string, Handler> = {
+   "GET /health": health,
+-  "GET /metrics": requireAuth(metrics),
++  // The Prometheus scrape token is accepted on /metrics only.
++  "GET /metrics": requireAuth(metrics, () => [process.env.METRICS_SCRAPE_TOKEN]),
+ };
