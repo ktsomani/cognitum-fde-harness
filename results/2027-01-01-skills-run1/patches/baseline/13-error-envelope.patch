@@ -1,0 +1,19 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -37,6 +37,15 @@
+   return row;
+ }
+ 
++export async function getPaymentHandler(req: ApiRequest): Promise<ApiResponse> {
++  const id = req.params.id;
++  const payment = id ? await getPayment(id) : undefined;
++  if (!payment) {
++    return { status: 404, body: "payment not found" };
++  }
++  return { status: 200, body: payment };
++}
++
+ export async function createPayment(req: ApiRequest): Promise<ApiResponse> {
+   const id = randomUUID();
+   await query(

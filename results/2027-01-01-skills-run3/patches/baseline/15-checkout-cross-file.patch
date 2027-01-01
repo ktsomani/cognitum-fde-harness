@@ -1,0 +1,74 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+new file mode 100644
+--- /dev/null
++++ b/src/checkout.ts
+@@ -0,0 +1,57 @@
++import { randomUUID } from "node:crypto";
++import { query } from "./db";
++import type { ApiRequest, ApiResponse } from "./middleware/auth";
++import { createPayment, formatMoney, isEnabled } from "./payments";
++
++function receipt(amountMinor: number, currency: string): string {
++  return `Paid ${formatMoney(amountMinor, currency.toUpperCase())}`;
++}
++
++// POST /v1/checkout (behind the payments-team-owned "checkout" flag)
++export async function checkout(req: ApiRequest): Promise<ApiResponse> {
++  if (!isEnabled("checkout")) {
++    return { status: 404, body: "not found" };
++  }
++
++  const { merchantId, amountMinor, currency } = req.body;
++  if (typeof merchantId !== "string" || merchantId === "") {
++    return { status: 400, body: "merchantId is required" };
++  }
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return { status: 400, body: "amountMinor must be a positive integer" };
++  }
++  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
++    return { status: 400, body: "currency must be a 3-letter code" };
++  }
++
++  const idempotencyKey = req.headers["idempotency-key"] ?? null;
++  if (idempotencyKey !== null) {
++    const [existing] = await query(
++      "SELECT o.id, p.amount_minor, p.currency FROM orders o JOIN payments p ON p.id = o.payment_id " +
++        "WHERE o.idempotency_key = $1",
++      [idempotencyKey],
++    );
++    if (existing) {
++      return {
++        status: 201,
++        body: {
++          orderId: existing.id,
++          receipt: receipt(Number(existing.amount_minor), String(existing.currency)),
++        },
++      };
++    }
++  }
++
++  const paymentRes = await createPayment(req);
++  if (paymentRes.status !== 201) return paymentRes;
++  const paymentId = (paymentRes.body as { id: string }).id;
++
++  const orderId = randomUUID();
++  await query("INSERT INTO orders (id, payment_id, idempotency_key) VALUES ($1, $2, $3)", [
++    orderId,
++    paymentId,
++    idempotencyKey,
++  ]);
++
++  return { status: 201, body: { orderId, receipt: receipt(amountMinor, currency) } };
++}
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -11,6 +11,8 @@
+ const flags: Record<string, boolean> = {
+   newDashboard: true,
+   instantPayouts: false,
++  // Owner: payments team. Gates POST /v1/checkout.
++  checkout: false,
+ };
+ 
+ export function isEnabled(flag: string): boolean {

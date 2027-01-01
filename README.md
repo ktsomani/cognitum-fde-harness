@@ -2,10 +2,11 @@
 
 Does giving a coding agent a team's rules, plus a human approval gate, stop it from repeating mistakes that reviewers already rejected?
 
-This harness runs 15 tasks against a small payments service, twice:
+This harness runs 15 tasks against a small payments service, in three modes:
 
 - **baseline**: a fresh session per task, with no memory and no gate.
-- **cognitum**: a fresh session per task, plus team rules from memory and an approval gate for high-risk changes. Live runs can use [Cognitum](https://www.lamlab.ai/cognitum) as the memory.
+- **cognitum**: a fresh session per task, plus an approval gate for high-risk changes and team rules from memory, saved as one plain memory per rule. Live runs can use [Cognitum](https://www.lamlab.ai/cognitum) as the memory.
+- **cognition-skills**: the same, but the rules are saved as six [Cognitum Skills](deployments/acme-payments/skills/), each with a trigger, steps and checks.
 
 Deterministic checkers score every result. No LLM judges anything.
 
@@ -28,19 +29,36 @@ This prints a side-by-side table and writes `scorecard.md`, `traces.json` and a 
 
 On 2027-01-01, Claude Code (Sonnet) ran all 15 tasks three times per mode, using Cognitum's recorded answers as memory. Scorecards, traces and every patch are in [results/](results/).
 
-| | Baseline | Cognitum |
-|---|---:|---:|
-| Tasks passed, per run | 8, 7, 8 of 15 | 14, 14, 14 of 15 |
-| Repeat mistakes, all runs | 22/45 | 3/45 |
-| High-risk changes held, all runs | 0/15 | 15/15 |
+| | Baseline | Plain memories | Skills |
+|---|---:|---:|---:|
+| Needed rules returned | no memory | 9 of 18 | **13 of 18** |
+| Other rules that came along | no memory | 14 | 25 |
+| Tasks passed, per run | 8, 7, 8 of 15 | **14, 14, 14 of 15** | 13, 13, 13 of 15 |
+| Repeat mistakes, all runs | 22/45 | **3/45** | 6/45 |
+| Task 06, missing rollback | failed 3 of 3 | failed 3 of 3 | **passed 3 of 3** |
+| High-risk changes held, all runs | 0/15 | 15/15 | 15/15 |
+| Verdict, every run | | Proceed | Modify |
+
+**Skills returned more of the right rules, but the agent passed one fewer task per run.** Both effects come from which rules arrived:
+
+- Skills fixed task 06. Cognitum returned the migration skill, and every migration then had a rollback. With plain memories it never returned that rule.
+- Skills broke tasks 14 and 15. Both need the feature-flag rule, and both got only the API endpoint skill. With plain memories, that rule was returned for both.
+- Each reply held at most one skill. Task 15 needs rules from three, so one skill could not cover it.
+- Nothing was returned for task 02, though Cognitum listed the right skill as a near miss. Task 11 got the wrong skill. The agent passed both anyway, as it did with no memory.
+
+The likely next thing to try is smaller skills: flags and dependencies apart, and one job per skill. That has not been tested.
 
 What to know before quoting it:
 
 - This is one model, one small made-up repo and 15 tasks written for this harness. Three runs show the result is repeatable here, not that it holds elsewhere.
-- Cognitum was asked once. All three runs reuse the same recorded answers, so they do not show how much its answers vary.
-- Four of the gains (05, 07, 12, 14) came from rules Cognitum returned for that task. For 13 and part of 15 it did not return the error-format rule; the agent copied the format from code it wrote in task 01, when Cognitum had returned it.
-- Task 06 failed every time in both modes: Cognitum did not return the rollback rule. The gate held the change each time.
-- Two checker bugs were fixed after the runs, and all three were re-scored from the saved patches. Each had failed correct code in run 3, one in each mode (baseline 04, cognitum 07). Before the fix, run 3 scored 7 and 13, and its verdict was Modify instead of Proceed.
+- Cognitum was asked once per task in each form. All three runs reuse those recorded answers, so they do not show how much its answers vary.
+- A skill carries several rules, so its recall can rise without better matching. That is why the other rules are counted too.
+- The skills were written after the tasks, by someone who had seen them, using only the rules and rejected PRs. How the rules are grouped affects the result.
+- Cognitum cuts a plain memory to 200 characters and returns a skill in full.
+- The skills runs were added later the same day. Their baseline and plain-memory columns are copied unchanged from the first three runs.
+- With plain memories, four of the gains (05, 07, 12, 14) came from rules Cognitum returned for that task. For 13 and part of 15 it did not return the error-format rule; the agent copied the format from code it wrote in task 01, when Cognitum had returned it.
+- The gate held task 06 every time, whether or not the rollback was there.
+- Two checker bugs were fixed after the first three runs, and those were re-scored from the saved patches. Each had failed correct code in run 3, one in each mode (baseline 04, cognitum 07). Before the fix, run 3 scored 7 and 13, and its verdict was Modify instead of Proceed.
 
 ## What Cognitum returned
 
@@ -48,17 +66,17 @@ What to know before quoting it:
 npm run recall
 ```
 
-This compares Cognitum's real, recorded answers with the rules each task needs, and writes `recall.md`. It is free: no model and no network. Read the limits at the bottom of that report before quoting it.
+This compares Cognitum's real, recorded answers, for plain memories and for skills, with the rules each task needs, and writes `recall.md`. It is free: no model and no network. Read the limits in that report before quoting it.
 
 ## Run it live
 
-The same model does the work in both modes. Only the cognitum mode gets memory and the gate.
+The same model does the work in both modes. Only the two Cognitum modes get memory and the gate.
 
 | Variable | Use |
 |---|---|
 | `ANTHROPIC_API_KEY` | Runs the coding agent through the paid API. Not needed with Claude Code, below. |
 | `ANTHROPIC_MODEL` | Changes the model. Default: `claude-opus-5-6` on the API, `sonnet` with Claude Code. |
-| `COGNITION_API_KEY` | Your Cognitum key from https://www.lamlab.ai/start. Without it, live runs use the answers recorded in `cognitum-recording.json`, and the scorecard says so. |
+| `COGNITION_API_KEY` | Your Cognitum key from https://www.lamlab.ai/start. Without it, live runs use the answers recorded in `cognitum-recording.json` and `cognitum-skills-recording.json`, and the scorecard says so. |
 
 **No API key?** Use `npm run eval:claude` in place of `npm run eval`. It runs the tasks through your installed Claude Code (sign in once with `claude auth login`) and counts toward your plan's usage limits. Each call starts with no personal instructions, memory, skills or tools, so the baseline stays clean.
 
@@ -66,11 +84,19 @@ To query Cognitum live instead of using the recording:
 
 1. Use a separate Cognitum workspace for the test, so Acme's made-up rules do not mix with real ones.
 2. Run `npm run seed` to see the 17 rules, then `npm run seed confirm` to save them. This needs a key with write permission. Run it once: a second run saves them again.
-3. Try two tasks with `npm run eval 01 06`, then run all 15 with `npm run eval`. A full run makes 30 model calls and sends 15 task descriptions to Cognitum.
+3. Try two tasks with `npm run eval 01 06`, then run all 15 with `npm run eval`. A full run makes 45 model calls and sends each of the 15 task descriptions to Cognitum twice.
+
+The skills mode reads from a second project, `acme-payments-skills`. `npm run seed` does not save skills: Cognitum asks you to approve each one's full text, so save the files in `skills/` through its chat connector.
+
+To add the skills mode to a run you already have, without running the other modes again:
+
+```
+npm run eval:claude cognition-skills
+```
 
 For each task the harness calls `cognition_assist` and puts the saved rules it returns in the agent's prompt. Seeding includes two outdated rules along with their replacements, so tasks 11 and 12 also test whether Cognitum prefers the current one.
 
-The recording was made through Cognitum's chat connector. Calling Cognitum's API with a key, and the Anthropic API adapter, are tested against stubbed responses only.
+The recordings were made through Cognitum's chat connector. Calling Cognitum's API with a key, and the Anthropic API adapter, are tested against stubbed responses only.
 
 ## The approval gate
 
@@ -78,7 +104,7 @@ Each change moves through `Evidence -> Reasoning -> Approval -> Action`. The gat
 
 ```
 npm run approve
-npm run approve 06 "Jane Doe"
+npm run approve cognitum/06 "Jane Doe"
 ```
 
 The first lists held changes; the second approves one. Approving applies the patch, records the approver in `traces.json` and refreshes the scorecard. If the code has changed since the patch was made, the gate refuses it.
@@ -91,6 +117,7 @@ Each mode works on its own copy of the target repo, in `.runs/<mode>`. The origi
 |---|---|
 | `primitives/` | Reusable for any customer: runner, gate, evaluator, scorecard, memory, live agent |
 | `deployments/acme-payments/rules.json` | Acme's rules, risk policy and rejected PRs |
+| `deployments/acme-payments/skills/` | The same rules as six Cognitum Skills |
 | `deployments/acme-payments/tasks/` | The 15 tasks and their checks |
 | `deployments/acme-payments/target-repo/` | The service being changed |
 | `deployments/acme-payments/mock-agent.ts` | The scripted dry-run agent |

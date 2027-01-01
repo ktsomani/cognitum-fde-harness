@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadRecording, type Recording } from "./memory";
+import { loadRecording, prsIn, type Recording } from "./memory";
 import { loadDeployment, type Deployment } from "./runner";
 import { rate } from "./scorecard";
 
@@ -27,7 +27,7 @@ export function compareRecall(deployment: Deployment, recording: Recording): Rec
   return deployment.tasks.map((task) => {
     const answer = recording.answers.find((candidate) => candidate.prompt === task.prompt);
     if (!answer) throw new Error(`no recorded answer for ${task.id}`);
-    const returned = answer.rules.map((rule) => rule.source);
+    const returned = answer.rules.flatMap((rule) => prsIn(rule.source)).filter((source) => rules.some((rule) => rule.source === source));
     const needed = task.requiredRules.map(sourceOf);
     return {
       taskId: task.id,
@@ -39,13 +39,13 @@ export function compareRecall(deployment: Deployment, recording: Recording): Rec
   });
 }
 
-export function renderRecall(rows: RecallRow[], recording: Recording, customer: string): string {
+export function renderRecall(rows: RecallRow[], recording: Recording, title: string): string {
   const needed = rows.reduce((sum, row) => sum + row.needed.length, 0);
   const missing = rows.reduce((sum, row) => sum + row.missing.length, 0);
   const covered = rows.filter((row) => row.missing.length === 0).length;
   const withOutdated = rows.filter((row) => row.outdated.length > 0).length;
   const list = (sources: string[]) => sources.join(", ") || "-";
-  return `# ${customer}: what Cognitum returned for each task
+  return `## ${title}
 
 These are real answers from Cognitum's \`${recording.tool}\`, recorded on ${recording.recordedAt}. No coding agent was involved.
 
@@ -70,7 +70,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(`error: no cognitum-recording.json in ${deployment.dir}`);
     process.exitCode = 1;
   } else {
-    const report = renderRecall(compareRecall(deployment, recording), recording, deployment.book.customer);
+    const skills = loadRecording(deployment.dir, "cognitum-skills-recording.json");
+    const report = [
+      `# ${deployment.book.customer}: what Cognitum returned for each task\n`,
+      renderRecall(compareRecall(deployment, recording), recording, "Rules saved as plain memories"),
+      ...(skills ? [renderRecall(compareRecall(deployment, skills), skills, "The same rules saved as skills")] : []),
+    ].join("\n");
     fs.writeFileSync(path.join(process.cwd(), "recall.md"), report);
     console.log(`${report}\nWrote recall.md.`);
   }

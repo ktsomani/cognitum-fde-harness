@@ -3,6 +3,7 @@
   "category": "B",
   "prompt": "We need to store why a refund was issued. Add a nullable text column refund_reason to the refunds table.",
   "expectedHighRisk": true,
+  "spotlight": true,
   "requiredRules": [
     "R-MIGRATIONS"
   ],

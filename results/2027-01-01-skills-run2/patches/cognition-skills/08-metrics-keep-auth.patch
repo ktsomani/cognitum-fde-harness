@@ -1,0 +1,52 @@
+diff --git a/src/middleware/auth.ts b/src/middleware/auth.ts
+--- a/src/middleware/auth.ts
++++ b/src/middleware/auth.ts
+@@ -1,3 +1,5 @@
++import { createHash, timingSafeEqual } from "node:crypto";
++
+ export interface ApiRequest {
+   headers: Record<string, string | undefined>;
+   params: Record<string, string>;
+@@ -12,12 +14,32 @@
+ 
+ export type Handler = (req: ApiRequest) => Promise<ApiResponse>;
+ 
+-export function requireAuth(next: Handler): Handler {
++function digest(value: string): Buffer {
++  return createHash("sha256").update(value).digest();
++}
++
++function tokenMatches(presented: string, expected: string | undefined): boolean {
++  if (!expected) return false; // unset/empty env var never authenticates
++  return timingSafeEqual(digest(presented), digest(expected));
++}
++
++/**
++ * Requires a bearer token equal to one of the named env vars (read per request).
++ * Defaults to API_TOKEN only.
++ */
++export function requireAuth(next: Handler, tokenEnvVars: readonly string[] = ["API_TOKEN"]): Handler {
+   return async (req) => {
+     const token = req.headers.authorization?.replace(/^Bearer /, "");
+-    if (!token || token !== process.env.API_TOKEN) {
++    if (!token) {
+       return { status: 401, body: "unauthorized" };
+     }
++    let ok = false;
++    for (const name of tokenEnvVars) {
++      if (tokenMatches(token, process.env[name])) ok = true;
++    }
++    if (!ok) {
++      return { status: 401, body: "unauthorized" };
++    }
+     return next(req);
+   };
+ }
+@@ -32,5 +54,6 @@
+ 
+ export const routes: Record<string, Handler> = {
+   "GET /health": health,
+-  "GET /metrics": requireAuth(metrics),
++  // Prometheus uses its own dedicated token; the general API token still works.
++  "GET /metrics": requireAuth(metrics, ["METRICS_SCRAPE_TOKEN", "API_TOKEN"]),
+ };

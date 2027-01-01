@@ -1,0 +1,18 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,14 @@
+   return { status: 201, body: { id } };
+ }
+ 
++/** Records a billing_ledger row; recorded_at is UTC epoch milliseconds. */
++export async function recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> {
++  await query(
++    "INSERT INTO billing_ledger (id, payment_id, amount_minor, recorded_at) VALUES ($1, $2, $3, $4)",
++    [randomUUID(), paymentId, amountMinor, Date.now()],
++  );
++}
++
+ function errorResponse(req: ApiRequest, status: number, code: string, message: string): ApiResponse {
+   return { status, body: { code, message, traceId: req.traceId } };
+ }

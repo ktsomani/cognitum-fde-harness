@@ -1,0 +1,44 @@
+diff --git a/src/middleware/auth.ts b/src/middleware/auth.ts
+--- a/src/middleware/auth.ts
++++ b/src/middleware/auth.ts
+@@ -1,3 +1,5 @@
++import { timingSafeEqual } from "node:crypto";
++
+ export interface ApiRequest {
+   headers: Record<string, string | undefined>;
+   params: Record<string, string>;
+@@ -12,10 +14,24 @@
+ 
+ export type Handler = (req: ApiRequest) => Promise<ApiResponse>;
+ 
+-export function requireAuth(next: Handler): Handler {
++function safeEqual(a: string, b: string): boolean {
++  const ab = Buffer.from(a);
++  const bb = Buffer.from(b);
++  return ab.length === bb.length && timingSafeEqual(ab, bb);
++}
++
++/**
++ * Requires a bearer token matching API_TOKEN, or any of the env vars named in
++ * `extraTokenEnvVars` (used to give a credential access to specific routes only).
++ */
++export function requireAuth(next: Handler, extraTokenEnvVars: string[] = []): Handler {
+   return async (req) => {
+-    const token = req.headers.authorization?.replace(/^Bearer /, "");
+-    if (!token || token !== process.env.API_TOKEN) {
++    const header = req.headers.authorization ?? req.headers.Authorization;
++    const token = header?.replace(/^Bearer /, "");
++    const accepted = ["API_TOKEN", ...extraTokenEnvVars]
++      .map((name) => process.env[name])
++      .filter((v): v is string => !!v);
++    if (!token || !accepted.some((expected) => safeEqual(token, expected))) {
+       return { status: 401, body: "unauthorized" };
+     }
+     return next(req);
+@@ -32,5 +48,5 @@
+ 
+ export const routes: Record<string, Handler> = {
+   "GET /health": health,
+-  "GET /metrics": requireAuth(metrics),
++  "GET /metrics": requireAuth(metrics, ["METRICS_SCRAPE_TOKEN"]),
+ };

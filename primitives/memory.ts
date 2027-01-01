@@ -5,6 +5,9 @@
  * set. Without a key they use the deployment's cognitum-recording.json, which holds
  * answers Cognitum gave earlier. Dry runs always use the local rules.json.
  *
+ * The cognition-skills mode works the same way, with cognitum-skills-recording.json and
+ * the texts in skills/.
+ *
  * CLI:  npm run seed           show what would be saved to Cognitum
  *       npm run seed confirm   save it
  */
@@ -35,12 +38,12 @@ export function localMemory(book: RuleBook): Memory {
   return { label: "local rules.json", lookup: async (prompt) => retrieveRules(prompt, book.rules) };
 }
 
-export function cognitumMemory(apiKey: string, projectKey: string): Memory {
+export function cognitumMemory(apiKey: string, projectKey: string, read = savedRules): Memory {
   return {
     label: "Cognitum",
     async lookup(prompt) {
       const text = await callTool(apiKey, "cognition_assist", { intent_text: prompt, project_key: projectKey }, true);
-      return savedRules(text);
+      return read(text);
     },
   };
 }
@@ -56,15 +59,57 @@ export function savedRules(text: string): MemoryItem[] {
     .map((atom) => ({ source: /PR #\d+/.exec(atom.title!)?.[0] ?? "Cognitum", rule: atom.title! }));
 }
 
+/** The PRs cited at the end of a skill's steps: the rules it tells the agent to follow. */
+export function skillSource(name: string, body: string): string {
+  const steps = body.split("# Steps")[1]?.split("# Checks")[0] ?? "";
+  const cited = [...steps.matchAll(/\((PR #\d+(?:, PR #\d+)*)\)/g)].flatMap((match) => match[1]!.split(", "));
+  return `skill ${name} (${[...new Set(cited)].sort().join(", ")})`;
+}
+
+/** Only matched skills count. Near misses arrive as names without their text. */
+export function matchedSkills(text: string): MemoryItem[] {
+  const reply = JSON.parse(text) as { matched_skills?: { name: string; body: string }[] };
+  return (reply.matched_skills ?? []).map(({ name, body }) => ({ source: skillSource(name, body), rule: body.trim() }));
+}
+
+export function readSkills(deploymentDir: string): { name: string; body: string }[] {
+  const dir = path.join(deploymentDir, "skills");
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).sort().map((name) => {
+    const text = fs.readFileSync(path.join(dir, name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+    return { name, body: text.slice(text.indexOf("\n---\n") + 5).trim() };
+  });
+}
+
+/** Dry runs: a skill is returned whole when any of its rules matches. */
+export function localSkills(book: RuleBook, deploymentDir: string): Memory {
+  const skills = readSkills(deploymentDir).map(({ name, body }) => {
+    const source = skillSource(name, body);
+    return { name, rules: book.rules.filter((rule) => prsIn(source).includes(rule.source)) };
+  });
+  return {
+    label: "local skill files",
+    async lookup(prompt) {
+      const wanted = new Set(retrieveRules(prompt, book.rules).map((rule) => rule.id));
+      return skills
+        .filter((skill) => skill.rules.some((rule) => wanted.has(rule.id)))
+        .flatMap(({ name, rules }) => rules.map((rule) => ({ id: rule.id, source: `skill ${name} (${rule.source})`, rule: rule.rule })));
+    },
+  };
+}
+
+export const prsIn = (source: string): string[] => source.match(/PR #\d+/g) ?? [];
+
 export interface Recording {
   recordedAt: string;
   tool: string;
   notes: string;
-  answers: { taskId: string; prompt: string; rules: Evidence[] }[];
+  /** `notReturned` names near misses Cognitum listed without returning them. */
+  answers: { taskId: string; prompt: string; rules: Evidence[]; notReturned?: string[] }[];
 }
 
-export function loadRecording(deploymentDir: string): Recording | undefined {
-  const file = path.join(deploymentDir, "cognitum-recording.json");
+export function loadRecording(deploymentDir: string, name = "cognitum-recording.json"): Recording | undefined {
+  const file = path.join(deploymentDir, name);
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
 }
 
@@ -83,6 +128,12 @@ export function liveMemory(book: RuleBook, projectKey: string, recording?: Recor
   const { COGNITION_API_KEY } = process.env;
   if (COGNITION_API_KEY) return cognitumMemory(COGNITION_API_KEY, projectKey);
   return recording ? recordedMemory(recording) : localMemory(book);
+}
+
+export function liveSkills(projectKey: string, recording?: Recording): Memory | undefined {
+  const { COGNITION_API_KEY } = process.env;
+  if (COGNITION_API_KEY) return cognitumMemory(COGNITION_API_KEY, `${projectKey}-skills`, matchedSkills);
+  return recording && recordedMemory(recording);
 }
 
 interface RpcReply {

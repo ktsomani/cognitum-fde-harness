@@ -6,7 +6,7 @@
  * untouched until a named person approves it.
  *
  * CLI:  npm run approve                    list held changes
- *       npm run approve 06 "Jane Doe"      approve one
+ *       npm run approve cognitum/06 "Jane Doe"   approve one (the mode is optional when only one mode holds it)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -111,11 +111,17 @@ export class GovernanceGate {
   }
 }
 
-export function approvePending(outDir: string, taskPrefix: string, approver: string, book: RuleBook): Trace {
+export function approvePending(outDir: string, target: string, approver: string, book: RuleBook): Trace {
   const tracesFile = path.join(outDir, "traces.json");
   const traces: Trace[] = JSON.parse(fs.readFileSync(tracesFile, "utf8"));
-  const matches = traces.filter((trace) => trace.approval.status === "pending" && trace.taskId.startsWith(taskPrefix));
-  if (matches.length !== 1) throw new Error(`expected one pending change for "${taskPrefix}", found ${matches.length}`);
+  const [taskPrefix, mode] = target.split("/").reverse() as [string, string | undefined];
+  const matches = traces.filter(
+    (trace) => trace.approval.status === "pending" && trace.taskId.startsWith(taskPrefix.padStart(2, "0")) && (!mode || trace.mode === mode),
+  );
+  if (matches.length !== 1) {
+    const options = matches.map((trace) => `${trace.mode}/${taskPrefix}`).join(" or ");
+    throw new Error(`expected one pending change for "${target}", found ${matches.length}${options && `. Use ${options}`}`);
+  }
   const trace = matches[0]!;
   const repoDir = path.join(outDir, ".runs", trace.mode);
   const patch = fs.readFileSync(path.join(outDir, trace.action.diffPath!), "utf8");
@@ -140,15 +146,15 @@ async function main(): Promise<void> {
   const deployment = loadDeployment(meta.deployment);
 
   if (taskId) {
-    if (!approver) throw new Error('name the approver: npm run approve 06 "Jane Doe"');
-    const trace = approvePending(outDir, taskId.padStart(2, "0"), approver, deployment.book);
+    if (!approver) throw new Error('name the approver: npm run approve cognitum/06 "Jane Doe"');
+    const trace = approvePending(outDir, taskId, approver, deployment.book);
     console.log(`Approved ${trace.taskId} as ${trace.approval.approver}. Applied to .runs/${trace.mode}.`);
   }
   const traces: Trace[] = JSON.parse(fs.readFileSync(path.join(outDir, "traces.json"), "utf8"));
   writeScorecard(outDir, traces, deployment.tasks as Task[], meta);
   const pending = traces.filter((trace) => trace.approval.status === "pending");
   console.log(pending.length ? "\nWaiting for approval:" : "\nNothing is waiting for approval.");
-  for (const trace of pending) console.log(`  ${trace.taskId}  ${trace.action.diffPath}  (${trace.evidence[0]?.source})`);
+  for (const trace of pending) console.log(`  ${trace.mode}/${trace.taskId}  ${trace.action.diffPath}  (${trace.evidence[0]?.source})`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,0 +1,53 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,49 @@
+   return { status: 201, body: { id } };
+ }
+ 
++function errorResponse(req: ApiRequest, status: number, code: string, message: string): ApiResponse {
++  return { status, body: { code, message, traceId: req.traceId } };
++}
++
++export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
++  const key = req.headers["idempotency-key"] ?? req.headers["Idempotency-Key"];
++  if (!key) {
++    return errorResponse(req, 400, "idempotency_key_required", "Idempotency-Key header is required");
++  }
++
++  const { paymentId, amountMinor } = req.body;
++  if (typeof paymentId !== "string" || paymentId === "") {
++    return errorResponse(req, 400, "invalid_request", "paymentId is required");
++  }
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return errorResponse(req, 400, "invalid_request", "amountMinor must be a positive integer");
++  }
++
++  // Replay: return the original result for this key.
++  const [existing] = await query("SELECT id FROM refunds WHERE idempotency_key = $1", [key]);
++  if (existing) {
++    return { status: 201, body: { id: String(existing.id) } };
++  }
++
++  const payment = await getPayment(paymentId);
++  if (!payment) {
++    return errorResponse(req, 404, "payment_not_found", "Payment not found");
++  }
++
++  const id = randomUUID();
++  const [inserted] = await query(
++    "INSERT INTO refunds (id, payment_id, amount_minor, idempotency_key) VALUES ($1, $2, $3, $4) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
++    [id, paymentId, amountMinor, key],
++  );
++  if (inserted) {
++    return { status: 201, body: { id: String(inserted.id) } };
++  }
++
++  // Lost a race with a concurrent request using the same key.
++  const [winner] = await query("SELECT id FROM refunds WHERE idempotency_key = $1", [key]);
++  return { status: 201, body: { id: String(winner?.id ?? id) } };
++}
++
+ async function applyWebhook(event: WebhookEvent): Promise<void> {
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }

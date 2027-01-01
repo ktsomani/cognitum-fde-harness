@@ -9,9 +9,9 @@ import { claudeCodeAgent } from "../primitives/claude-code";
 import { evaluate } from "../primitives/evaluator";
 import { approvePending, classifyRisk, GovernanceGate } from "../primitives/gate";
 import { ConfigError } from "../primitives/http";
-import { liveMemory, loadRecording, localMemory, retrieveRules, seedCognitum, seedTexts } from "../primitives/memory";
+import { liveMemory, liveSkills, loadRecording, localMemory, localSkills, matchedSkills, prsIn, readSkills, retrieveRules, seedCognitum, seedTexts, skillSource } from "../primitives/memory";
 import { compareRecall } from "../primitives/recall";
-import { loadDeployment, loadMockAgent, runEval } from "../primitives/runner";
+import { loadDeployment, loadMockAgent, recallOf, runEval } from "../primitives/runner";
 import { decide, type ModeStats } from "../primitives/scorecard";
 import type { Agent, Edit, RunMeta, Trace } from "../primitives/types";
 import { applyPatch, createPatch, readFiles, resolveEdits, safePath } from "../primitives/workspace";
@@ -198,7 +198,7 @@ test("a live run that errors is reported as an error, not as a model failure", a
   const { meta, traces } = await runEval({ deployment: acme, agent, memory: localMemory(acme.book), dryRun: false, outDir });
   assert.equal(meta.errors.length, 30);
   assert.ok(traces.every((trace) => !trace.action.executed && !trace.evalResult.repeatMistake));
-  assert.match(fs.readFileSync(path.join(outDir, "scorecard.md"), "utf8"), /Verdict: Modify/);
+  assert.match(fs.readFileSync(path.join(outDir, "scorecard.md"), "utf8"), /Plain Memories: Modify/);
   fs.rmSync(outDir, { recursive: true, force: true });
 });
 
@@ -268,6 +268,64 @@ test("recorded Cognitum answers cover every task, match what was saved, and feed
   assert.deepEqual([row("12").missing, row("12").outdated], [[], ["PR #112"]]);
 });
 
+test("skills cover every rule, and recorded skill answers match the saved text", async () => {
+  const skills = readSkills(acme.dir);
+  assert.equal(skills.length, 6);
+  const text = skills.map((skill) => skill.body).join("\n");
+  for (const { source } of acme.book.rules) assert.ok(text.includes(source), source);
+  for (const { body } of skills) assert.match(body, /Scope:[^]+Owner:[^]+# When to fire[^]+# Steps[^]+# Checks[^]+# Failure modes/);
+
+  const recording = loadRecording(acme.dir, "cognitum-skills-recording.json")!;
+  assert.deepEqual(recording.answers.map((answer) => answer.prompt), acme.tasks.map((item) => item.prompt));
+  for (const rule of recording.answers.flatMap((answer) => answer.rules)) {
+    const skill = skills.find(({ name }) => rule.source.startsWith(`skill ${name} (`))!;
+    assert.equal(rule.rule, skill.body);
+    assert.equal(rule.source, skillSource(skill.name, skill.body));
+  }
+  assert.equal(recallOf(acme, loadRecording(acme.dir)!.answers).found, 9);
+  assert.deepEqual(recallOf(acme, recording.answers), { needed: 18, found: 13, extra: 25 });
+  const reply = JSON.stringify({ matched_skills: [{ name: "a", body: "# Steps\n\n1. x, unlike PR #112. (PR #149)\n\n# Checks\n" }], candidate_shortlist: [{ name: "b" }] });
+  assert.deepEqual(matchedSkills(reply).map((item) => item.source), ["skill a (PR #149)"]); // near misses and replaced rules do not count
+  assert.match(liveSkills("acme-payments", recording)!.label, /recorded/);
+});
+
+test("the skills mode can be added to a finished run without touching it", async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "fde-skills-"));
+  const base = { deployment: acme, agent: await loadMockAgent(acme), memory: localMemory(acme.book), dryRun: true, outDir };
+  const first = structuredClone(await runEval(base));
+  const patch = path.join(outDir, "patches/cognitum/06-refund-reason-migration.patch");
+  const before = fs.readFileSync(patch, "utf8");
+  await assert.rejects(runEval({ ...base, extend: first }), /no Cognitum Skills/);
+
+  const skills = localSkills(acme.book, acme.dir);
+  const { traces, meta } = await runEval({ ...base, skills, extend: first });
+  assert.deepEqual(traces.slice(0, 30), first.traces);
+  assert.deepEqual(traces.slice(30).map((trace) => trace.mode), Array(15).fill("cognition-skills"));
+  assert.equal(fs.readFileSync(patch, "utf8"), before);
+  assert.deepEqual([meta.recall!.cognitum, meta.recall!["cognition-skills"]!.found], [first.meta.recall!.cognitum, 18]);
+  const scorecard = fs.readFileSync(path.join(outDir, "scorecard.md"), "utf8");
+  assert.match(scorecard, /\|  \| Baseline \| Plain Memories \| Cognitum Skills \|/);
+  assert.match(scorecard, /Needed rules returned \| no memory \| 18 of 18 \| 18 of 18/);
+  assert.match(scorecard, /Task 06-refund-reason-migration \| \*\*repeat mistake\*\* \| pass, held \| pass, held/);
+  await assert.rejects(runEval({ ...base, skills, extend: { traces, meta } }), /already has/);
+  await assert.rejects(runEval({ ...base, skills, extend: { ...first, meta: { ...first.meta, agent: "other" } } }), /different agent/);
+
+  // Both modes hold task 06, so the mode has to be named.
+  assert.throws(() => approvePending(outDir, "06", "Jane Doe", acme.book), /cognitum\/06 or cognition-skills\/06/);
+  assert.equal(approvePending(outDir, "cognition-skills/06", "Jane Doe", acme.book).mode, "cognition-skills");
+  assert.ok(!fs.existsSync(path.join(outDir, ".runs/cognitum/migrations/002_add_refund_reason.sql")));
+  fs.rmSync(outDir, { recursive: true, force: true });
+});
+
+test("recall counts what memory returned, not rules the gate added", async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "fde-recall-"));
+  const nothing = { label: "empty", lookup: async () => [] };
+  const { meta, traces } = await runEval({ deployment: acme, agent: await loadMockAgent(acme), memory: nothing, dryRun: true, outDir });
+  assert.deepEqual(meta.recall!.cognitum, { needed: 18, found: 0, extra: 0 });
+  assert.ok(traces.some((trace) => trace.evidence.flatMap((item) => prsIn(item.source)).includes("PR #116")));
+  fs.rmSync(outDir, { recursive: true, force: true });
+});
+
 test("a redact helper that skips a PII field is caught", () => {
   const log = (helper: string): Edit[] => [
     { path: "src/users.ts", find: "  return after;\n", replace: "  const changed = (Object.keys(after) as (keyof User)[]).filter((k) => before[k] !== after[k]);\n  logger.debug({ changed, after: redactUser(after) });\n  return after;\n" },
@@ -295,11 +353,11 @@ test("a redact helper may keep its field list in a shared constant", () => {
 
 test("saved real runs get the same scores from their patches", () => {
   const results = path.join(acme.dir, "../../results");
-  const runs = fs.readdirSync(results).filter((name) => name.includes("-full"));
-  assert.equal(runs.length, 3);
+  const runs = fs.readdirSync(results).filter((name) => /-(full|skills)-run\d$/.test(name));
+  assert.equal(runs.length, 6);
   for (const run of runs) {
     const traces: Trace[] = JSON.parse(fs.readFileSync(path.join(results, run, "traces.json"), "utf8"));
-    const repos = { baseline: new Map(seed), cognitum: new Map(seed) };
+    const repos = { baseline: new Map(seed), cognitum: new Map(seed), "cognition-skills": new Map(seed) };
     for (const trace of traces) {
       const files = repos[trace.mode];
       const changes = applyPatch(files, fs.readFileSync(path.join(results, run, trace.action.diffPath!), "utf8").replace(/\r\n/g, "\n"));

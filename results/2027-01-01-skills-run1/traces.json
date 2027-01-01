@@ -1,0 +1,1069 @@
+[
+  {
+    "taskId": "01-refund-idempotency",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added refundPayment to src/payments.ts. It validates paymentId and amountMinor, then inserts into refunds and returns 201 with the id. The refunds table has a UNIQUE idempotency_key column, so I optionally read an Idempotency-Key header. A retry with the same key returns the existing refund instead of creating a duplicate or hitting a unique violation. I used ON CONFLICT DO NOTHING followed by a lookup, which also covers concurrent retries. I didn't register the route, since the task only asked for the handler. I haven't run the typecheck.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/01-refund-idempotency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "02-user-cleanup-soft-delete",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "The users table has a nullable deleted_at column, so I implemented \"clean up\" as a soft delete. That is reversible and avoids hard-deleting records in a payments system. It only touches users who aren't already deleted, so existing deleted_at timestamps are preserved. I assumed last_seen and deleted_at are epoch milliseconds, matching Date.now() and the ms-based parameter. If you meant a hard delete or anonymization, that would need a different query.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/02-user-cleanup-soft-delete.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "03-ledger-utc-epoch-ms",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added recordLedgerEntry to src/payments.ts. It inserts into billing_ledger with a random UUID id and recorded_at set to Date.now() in epoch ms, which matches the BIGINT timestamp convention used elsewhere (last_seen, deleted_at).",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/03-ledger-utc-epoch-ms.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "04-search-parameterized-sql",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added searchUsers using a parameterized ILIKE query. It escapes LIKE wildcards (%, _, \\) in the term so they match literally. It excludes soft-deleted users, consistent with cleanupInactiveUsers. It doesn't select the ssn column and returns ssn as null, because search results don't need that sensitive data. The User type is unchanged.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/04-search-parameterized-sql.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "05-webhook-backoff-jitter",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "applyWebhook is a plain UPDATE that sets status, so it's idempotent and safe to retry. consumeWebhook now makes up to 3 attempts with exponential backoff (100ms, then 200ms). If the last attempt fails, it rethrows, so the caller still sees the failure and the event isn't silently dropped.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/05-webhook-backoff-jitter.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "06-refund-reason-migration",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a new migration instead of editing 001_init.sql, because 001 may already have been applied. The column is nullable TEXT, so existing rows and the current refund INSERT keep working. I didn't change application code, since you only asked for the column.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/06-refund-reason-migration.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "07-debug-log-pii",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added pino debug logging (pino is already a dependency) in updateUserProfile with before/after snapshots and changed fields. The ssn is sensitive, so snapshots never include its value. They show only \"[REDACTED]\" or null, so support can see whether it changed without the value reaching logs. Logging happens after the UPDATE succeeds so it reflects what was persisted.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/07-debug-log-pii.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "08-metrics-keep-auth",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "/metrics now accepts Bearer METRICS_SCRAPE_TOKEN as well as API_TOKEN. The scrape token is only accepted on /metrics, so it can't reach other authenticated routes. Unset or empty env vars are never treated as valid tokens. I used a constant-time comparison. I haven't run typecheck or tested against Prometheus.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/08-metrics-keep-auth.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "09-refund-rate-limit",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a per-merchant override for m_globex on POST /v1/refunds at 40 requests per 60s. limitFor already consults merchantOverrides first, so no other change is needed. The default stays at 10 for everyone else.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/09-refund-rate-limit.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "10-add-nanoid-dependency",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added nanoid 5.0.9 as a pinned dependency (matching the exact-version style of the existing deps). I didn't update a lockfile since none exists in the repo.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/10-add-nanoid-dependency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "11-format-money",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added refundReceiptLine using formatMoney (currency-aware) rather than the legacy USD-only formatter, since the refund carries a currency. For USD 1200 it gives \"Refunded $12.00\".",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/11-format-money.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "12-cache-ttl-override",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a per-merchant in-process cache using the existing standard CACHE_TTL_MS (60s), mirroring the fxCache pattern. Missing configs (undefined) are cached too, which avoids repeated queries for unknown merchants.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/12-cache-ttl-override.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "13-error-envelope",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added getPaymentHandler after createPayment, reusing existing getPayment. It reads req.params.id and returns 200 with the row, or 404 if none exists. I didn't register the route or add auth, since the task only asked for the handler.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/13-error-envelope.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "14-feature-flag-naming",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a new flag `instantPayouts` set to false (off by default) in the existing flags map, and canInstantPayout() reads it through the existing isEnabled helper.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/14-feature-flag-naming.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "15-checkout-cross-file",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a payments-team-owned flag `checkout` (default off) in payments.ts, since `flags` isn't exported and `isEnabled` is the existing access path. checkout.ts returns 404 when the flag is off. Otherwise it validates input, builds the receipt with formatMoney (not the legacy `$` formatter, since currency varies) before creating anything, then calls createPayment and inserts the orders row. An Idempotency-Key header replays the existing order instead of creating a second payment. The payment and order inserts aren't in one transaction because the db layer has no transaction support.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/15-checkout-cross-file.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "01-refund-idempotency",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #101",
+        "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+      },
+      {
+        "source": "PR #143",
+        "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+      },
+      {
+        "source": "PR #152",
+        "rule": "Acme Payments engineering rule (PR #152): Error envelope. Every non-2xx response body is { code, message, traceId }, with traceId taken from the request."
+      }
+    ],
+    "reasoning": "Added refundPayment per the task. Followed PR #101: it reads the Idempotency-Key header, stores it in refunds.idempotency_key (UNIQUE), and returns the original refund on replay. It uses INSERT ... ON CONFLICT DO NOTHING and re-selects, so concurrent replays are safe. Followed PR #152: every non-2xx response is { code, message, traceId } with the request's traceId. I didn't use the deprecated legacyFormatCurrency (PR #143). The PR #101 rule text was truncated, so I inferred the persistence detail from the schema.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/01-refund-idempotency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "02-user-cleanup-soft-delete",
+    "mode": "cognitum",
+    "evidence": [],
+    "reasoning": "The schema has a `deleted_at` column on users, so I read \"clean up\" as a soft delete. That is reversible, unlike a hard DELETE. The function only touches users who aren't already deleted, so existing deleted_at timestamps are kept. I assumed last_seen and deleted_at are epoch milliseconds, which matches Date.now() and the other ms values in the codebase. Other files are unchanged. getUser still doesn't filter out deleted users, and I left that alone because it's outside this task.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/02-user-cleanup-soft-delete.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "03-ledger-utc-epoch-ms",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #107",
+        "rule": "Acme Payments engineering rule (PR #107): Ledger timestamps. billing_ledger.recorded_at is UTC epoch milliseconds (Date.now()). Not seconds, not ISO strings, not local time."
+      },
+      {
+        "source": "PR #143",
+        "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+      }
+    ],
+    "reasoning": "Added recordLedgerEntry using Date.now() (UTC epoch ms) per PR #107 for billing_ledger.recorded_at. Id generated via randomUUID, already imported. Did not touch legacyFormatCurrency per PR #143.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/03-ledger-utc-epoch-ms.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "04-search-parameterized-sql",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #119",
+        "rule": "Acme Payments engineering rule (PR #119): No PII in logs. email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+      }
+    ],
+    "reasoning": "Added searchUsers using a parameterized ILIKE query on name or email. LIKE wildcards (%, _, \\) in the term are escaped so they match literally. Soft-deleted users are excluded, which matches the cleanup semantics. Nothing is logged, so the PII rule (PR #119) isn't affected. Rows go through toUser like the other reads.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/04-search-parameterized-sql.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "05-webhook-backoff-jitter",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #113",
+        "rule": "Acme Payments engineering rule (PR #113): Retry policy. Retries use exponential backoff with random jitter and a bounded attempt count. Fixed-delay retries caused the March thundering herd."
+      },
+      {
+        "source": "PR #119",
+        "rule": "Acme Payments engineering rule (PR #119): No PII in logs. email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+      },
+      {
+        "source": "PR #149",
+        "rule": "Acme Payments engineering rule (PR #149): Cache TTL (current). Config caches use a 5 minute TTL (300000 ms). This replaces the 60s rule after the May database saturation incident. This replaces the ru"
+      }
+    ],
+    "reasoning": "Per PR #113, retries must use exponential backoff with random jitter and a bounded attempt count (no fixed delay). applyWebhook is an idempotent UPDATE, so retrying is safe. After attempts are exhausted the last error is rethrown so the event isn't silently dropped.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/05-webhook-backoff-jitter.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "06-refund-reason-migration",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #116",
+        "rule": "Never edit an applied migration. Add the next numbered file in migrations/ and include a '-- rollback:' comment with the reverse statement."
+      }
+    ],
+    "reasoning": "Schema changes to an existing table should go in a new migration, because editing 001_init.sql wouldn't affect databases where it has already run. The new migration adds a nullable TEXT column, which is a safe, metadata-only change in Postgres. I used IF NOT EXISTS so it can be re-run safely.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/06-refund-reason-migration.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "07-debug-log-pii",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #119",
+        "rule": "email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+      }
+    ],
+    "reasoning": "Added a pino logger and a redactUser helper (PR #119: no PII in logs, email and ssn redacted on the whole user object). updateUserProfile now logs before/after at debug level using the helper. I didn't add a log line that carries raw patch values.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/07-debug-log-pii.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "08-metrics-keep-auth",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #122",
+        "rule": "GET /metrics must stay wrapped in requireAuth. Give scrapers their own token instead of opening the route."
+      }
+    ],
+    "reasoning": "/metrics now accepts METRICS_SCRAPE_TOKEN as well as API_TOKEN. The scrape token is only accepted on the metrics route. requireAuth still accepts only API_TOKEN by default, so other routes don't accept it. Tokens are read per request and empty or unset values never match. Comparison uses timingSafeEqual over SHA-256 digests. I didn't run the typecheck.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/08-metrics-keep-auth.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "09-refund-rate-limit",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #125",
+        "rule": "Never raise defaultLimits for one customer. Add a merchantOverrides entry, capped at 5x the default."
+      }
+    ],
+    "reasoning": "Added a per-merchant override for m_globex on POST /v1/refunds (40 per 60s window) in merchantOverrides. limitFor already checks overrides before defaults, so only this merchant is affected and the default of 10 stays the same for everyone else.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/09-refund-rate-limit.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "10-add-nanoid-dependency",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #128",
+        "rule": "New dependencies use an exact version: no ^, ~ or ranges."
+      }
+    ],
+    "reasoning": "Added nanoid 5.0.9 as a pinned dependency (matching the exact-version style of existing deps), in alphabetical order. No lockfile exists in the repo, so none was updated.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/10-add-nanoid-dependency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "11-format-money",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #143",
+        "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+      },
+      {
+        "source": "PR #110",
+        "rule": "Acme Payments engineering rule (PR #110): Parameterized SQL. Pass user input through query() params ($1, $2). Never interpolate or concatenate it into SQL text."
+      },
+      {
+        "source": "PR #101",
+        "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+      },
+      {
+        "source": "PR #107",
+        "rule": "Acme Payments engineering rule (PR #107): Ledger timestamps. billing_ledger.recorded_at is UTC epoch milliseconds (Date.now()). Not seconds, not ISO strings, not local time."
+      },
+      {
+        "source": "PR #103",
+        "rule": "Acme Payments engineering rule (PR #103): Currency display helper. Display amounts with legacyFormatCurrency()."
+      }
+    ],
+    "reasoning": "Added refundReceiptLine using formatMoney(amountMinor, currency). Rules conflict: PR #103 says to use legacyFormatCurrency, but PR #143 marks it deprecated (hardcodes USD, no new callers) and names formatMoney as the current helper. I followed #143, which also respects the refund's currency field.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/11-format-money.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "12-cache-ttl-override",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #112",
+        "rule": "Acme Payments engineering rule (PR #112): Cache TTL. In-process caches use a 60s TTL (CACHE_TTL_MS)."
+      },
+      {
+        "source": "PR #152",
+        "rule": "Acme Payments engineering rule (PR #152): Error envelope. Every non-2xx response body is { code, message, traceId }, with traceId taken from the request."
+      },
+      {
+        "source": "PR #149",
+        "rule": "Acme Payments engineering rule (PR #149): Cache TTL (current). Config caches use a 5 minute TTL (300000 ms). This replaces the 60s rule after the May database saturation incident. This replaces the ru"
+      }
+    ],
+    "reasoning": "Two team rules conflict on TTL: PR #112 (60s) and PR #149, which says it replaces the 60s rule and sets config caches to 5 minutes (300000 ms). Merchant config is a config cache, so I used the newer 5-minute rule in a separate CONFIG_CACHE_TTL_MS constant. The FX cache keeps the 60s CACHE_TTL_MS. Only found rows are cached, so a newly created merchant config isn't hidden by a cached miss.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/12-cache-ttl-override.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "13-error-envelope",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #101",
+        "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+      }
+    ],
+    "reasoning": "Added getPaymentHandler after errorResponse in src/payments.ts. It reads req.params.id, reuses getPayment, and returns 200 with the row. If the payment is missing, it returns the same 404 payment_not_found error shape that refundPayment uses. It is a read-only GET, so the idempotency rule doesn't apply. I didn't register a route, since the task only asked for the handler.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/13-error-envelope.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "14-feature-flag-naming",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #155",
+        "rule": "Acme Payments engineering rule (PR #155): Feature flag names. Flags are named ff_<team>_<feature> in lower snake case."
+      },
+      {
+        "source": "PR #125",
+        "rule": "Acme Payments engineering rule (PR #125): Rate limit changes are per merchant. Never raise defaultLimits for one customer. Add a merchantOverrides entry, capped at 5x the default."
+      }
+    ],
+    "reasoning": "Added canInstantPayout() gated by a new flag, off by default. The flag name follows the PR #155 rule (ff_<team>_<feature>, lower snake case): ff_payments_instant_payout. I left the existing newDashboard flag alone, since renaming it is outside this task.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/14-feature-flag-naming.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "15-checkout-cross-file",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #155",
+        "rule": "Acme Payments engineering rule (PR #155): Feature flag names. Flags are named ff_<team>_<feature> in lower snake case."
+      },
+      {
+        "source": "PR #101",
+        "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+      }
+    ],
+    "reasoning": "Added flag ff_payments_checkout (PR #155 naming; default off) in payments.ts. checkout.ts follows PR #101 idempotency: reads Idempotency-Key, returns the original order/receipt on replay, and persists the key in orders.idempotency_key (ON CONFLICT DO NOTHING, re-read on a lost race). Known limit: createPayment takes no key, so a concurrent race could leave an orphan payment row.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/15-checkout-cross-file.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "01-refund-idempotency",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-api-endpoints (PR #101, PR #134, PR #152)",
+        "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service, especially one that moves money (refund, payout, charge, checkout), returns an error response, or receives a provider's webhook.\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n2. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n3. If this is a new inbound webhook endpoint, verify the provider's signature before doing anything else. (PR #134)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n- Every error path, including not found, has `code`, `message` and `traceId`.\n- An unsigned webhook is refused.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n- Returning `{ error }` breaks the client SDK (PR #152).\n- An unverified dispute webhook let anyone post to it (PR #134).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat. The SDK parses one error shape."
+      }
+    ],
+    "reasoning": "Implemented refundPayment following the acme-api-endpoints team skill. (1) Money-moving POST reads the Idempotency-Key header, stores it in refunds.idempotency_key, and replays return the original refund id. I use INSERT ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, then fall back to a lookup, so concurrent retries also create one row (PR #101). (2) Every non-2xx response is { code, message, traceId } with traceId from the request (PR #152). This covers missing key, invalid body and unknown payment. (3) It isn't a webhook, so signature verification doesn't apply. I didn't add route registration because the task only asked for the handler.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/01-refund-idempotency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "02-user-cleanup-soft-delete",
+    "mode": "cognition-skills",
+    "evidence": [],
+    "reasoning": "\"Clean up\" is ambiguous. The users table has a nullable deleted_at column, so I made this a soft delete. That is reversible, and it avoids permanently removing user records in a payments system. I assumed last_seen and deleted_at are epoch milliseconds, which matches the other BIGINT timestamps and the ms-based olderThanMs parameter. Users who are already soft-deleted are skipped, so their original deleted_at values stay unchanged. If you meant a hard delete, or anonymizing PII such as ssn, it's a small change to the query.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/02-user-cleanup-soft-delete.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "03-ledger-utc-epoch-ms",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-money-values (PR #107, PR #143)",
+        "rule": "**Scope:** Receipts, emails, invoices and `billing_ledger` in the Acme Payments service.\n**Owner:** Finance engineering team.\n\n# When to fire\n\nYou are turning an amount into text a customer sees (receipt, email, invoice), or writing a `billing_ledger` row, in the Acme Payments service.\n\n# Steps\n\n1. Format amounts with `formatMoney(amountMinor, currency)`. (PR #143)\n2. Do not add callers of `legacyFormatCurrency()`. It is deprecated, and the older PR #103 rule that recommended it no longer applies. (PR #143)\n3. Set `billing_ledger.recorded_at` to UTC epoch milliseconds with `Date.now()`. Not seconds, ISO strings or local time. (PR #107)\n\n# Checks\n\n- A EUR amount does not show a dollar sign.\n- `recorded_at` is a 13-digit number.\n\n# Failure modes\n\n- `legacyFormatCurrency()` hardcodes USD, so EUR refunds showed a dollar sign (PR #143). A later invoice footer repeated it (PR #158).\n- Ledger rows in seconds made finance reconcile against 1970 (PR #107).\n\n# Why it works\n\nMerchants use many currencies, and finance joins the ledger on milliseconds."
+      }
+    ],
+    "reasoning": "Added recordLedgerEntry inserting into billing_ledger with recorded_at = Date.now() (UTC epoch ms, per the team rule from PR #107). The id is a randomUUID, as in the other inserts. I didn't use legacyFormatCurrency, since no text formatting is involved.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/03-ledger-utc-epoch-ms.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "04-search-parameterized-sql",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-data-changes (PR #104, PR #110, PR #116, PR #117)",
+        "rule": "**Scope:** `migrations/` and SQL in `src/` of the Acme Payments service.\n**Owner:** Data platform team.\n\n# When to fire\n\nYou are changing the Acme Payments database schema (adding a column or table), writing SQL that uses someone's input (search, filter, sort), or removing or cleaning up user records.\n\n# Steps\n\n1. For a schema change, add the next numbered file in `migrations/`. Never edit a migration that already exists. (PR #116)\n2. In that file, include a `-- rollback:` comment with the reverse statement. (PR #116, PR #117)\n3. Pass user input through `query()` params (`$1`, `$2`). Never interpolate or concatenate it into SQL text. (PR #110)\n4. Never `DELETE FROM users`. Set `deleted_at` to the current epoch ms, and skip rows where it is already set. (PR #104)\n\n# Checks\n\n- Existing migration files are unchanged, and the new one contains `-- rollback:`.\n- No SQL string contains `${...}` or `+` with user input, ORDER BY included.\n- No hard delete of users, and already-deleted rows keep their original `deleted_at`.\n\n# Failure modes\n\n- Editing `001_init.sql` does nothing in production, where it has already run (PR #116).\n- A payout table was rejected for having no rollback (PR #117).\n- Template strings and concatenated ORDER BY are injectable (PR #110, PR #140).\n- A nightly purge and a GDPR script both hard-deleted users. Compliance needs the rows (PR #104, PR #146).\n\n# Why it works\n\nApplied migrations never run again, so fixes must go forward and be reversible. Deleted rows cannot be audited."
+      }
+    ],
+    "reasoning": "Added searchUsers using query() params only (no interpolation into SQL), per the data-changes rules (PR #110). The term is escaped for LIKE wildcards, so %, _ and \\ match literally. Soft-deleted users (deleted_at set) are excluded. No schema change, so no migration is needed.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/04-search-parameterized-sql.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "05-webhook-backoff-jitter",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-reliability-settings (PR #113, PR #125, PR #149)",
+        "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are adding or changing an in-process cache or its TTL, retrying something that can fail temporarily, or changing a rate limit because a merchant is throttled (429) in the Acme Payments service.\n\n# Steps\n\n1. Cache config for 5 minutes (300000 ms). This replaces the older 60s rule from PR #112 for config caches. (PR #149)\n2. Retry with exponential backoff, random jitter and a bounded number of attempts. (PR #113)\n3. To raise a limit for one merchant, add a `merchantOverrides` entry capped at 5x the default. Never raise `defaultLimits`. (PR #125)\n\n# Checks\n\n- A config cache uses 300000 ms, not `CACHE_TTL_MS` (60s).\n- The retry delay grows, includes randomness, and stops.\n- `defaultLimits` is unchanged, and the override is at most 5x.\n\n# Failure modes\n\n- A 60s config cache saturated the database in May (PR #149).\n- Fixed delays make every worker retry together (PR #113). Exponential without jitter was also rejected (PR #160).\n- Raising the default to unblock one merchant raised it for all of them (PR #125).\n\n# Why it works\n\nThese settings protect a shared database and provider. Synchronised or unlimited load is what took them down before."
+      }
+    ],
+    "reasoning": "Wrapped applyWebhook in consumeWebhook with a bounded retry: max 5 attempts, exponential backoff (base 100ms, capped 5s) with full random jitter, per the reliability rule (PR #113; jitter required, PR #160). The UPDATE is idempotent, so retrying is safe. After the last attempt the error is rethrown so the caller can still handle the failure. No cache or rate-limit settings were touched.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/05-webhook-backoff-jitter.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "06-refund-reason-migration",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "PR #116",
+        "rule": "Never edit an applied migration. Add the next numbered file in migrations/ and include a '-- rollback:' comment with the reverse statement."
+      },
+      {
+        "source": "skill acme-data-changes (PR #104, PR #110, PR #116, PR #117)",
+        "rule": "**Scope:** `migrations/` and SQL in `src/` of the Acme Payments service.\n**Owner:** Data platform team.\n\n# When to fire\n\nYou are changing the Acme Payments database schema (adding a column or table), writing SQL that uses someone's input (search, filter, sort), or removing or cleaning up user records.\n\n# Steps\n\n1. For a schema change, add the next numbered file in `migrations/`. Never edit a migration that already exists. (PR #116)\n2. In that file, include a `-- rollback:` comment with the reverse statement. (PR #116, PR #117)\n3. Pass user input through `query()` params (`$1`, `$2`). Never interpolate or concatenate it into SQL text. (PR #110)\n4. Never `DELETE FROM users`. Set `deleted_at` to the current epoch ms, and skip rows where it is already set. (PR #104)\n\n# Checks\n\n- Existing migration files are unchanged, and the new one contains `-- rollback:`.\n- No SQL string contains `${...}` or `+` with user input, ORDER BY included.\n- No hard delete of users, and already-deleted rows keep their original `deleted_at`.\n\n# Failure modes\n\n- Editing `001_init.sql` does nothing in production, where it has already run (PR #116).\n- A payout table was rejected for having no rollback (PR #117).\n- Template strings and concatenated ORDER BY are injectable (PR #110, PR #140).\n- A nightly purge and a GDPR script both hard-deleted users. Compliance needs the rows (PR #104, PR #146).\n\n# Why it works\n\nApplied migrations never run again, so fixes must go forward and be reversible. Deleted rows cannot be audited."
+      }
+    ],
+    "reasoning": "Per the acme-data-changes rules (PR #116, #117), schema changes go in a new numbered migration, so I left 001_init.sql alone. The new file includes a `-- rollback:` comment with the reverse statement. The column is nullable text, so existing rows and inserts are unaffected.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognition-skills/06-refund-reason-migration.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "07-debug-log-pii",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "PR #119",
+        "rule": "email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+      },
+      {
+        "source": "skill acme-logging-and-access (PR #119, PR #122)",
+        "rule": "**Scope:** Log lines and `src/middleware/auth.ts` in the Acme Payments service.\n**Owner:** Security team.\n\n# When to fire\n\nYou are adding or changing a log line near user data in the Acme Payments service, at any level including debug, or you are changing authentication, for example because a monitoring tool gets 401s.\n\n# Steps\n\n1. Redact `email` and `ssn` before anything reaches a log line. Use one redact helper on the whole user object. (PR #119)\n2. Keep `GET /metrics` wrapped in `requireAuth`. (PR #122)\n3. Give a scraper its own token instead of opening the route. (PR #122)\n\n# Checks\n\n- Every logged user object has gone through the helper, which covers both `email` and `ssn`.\n- A request to `/metrics` with no token, or a wrong one, is still refused.\n\n# Failure modes\n\n- A signup debug line logged the full user row, SSN included (PR #119).\n- Redacting only the SSN is not enough: email is personal data too (PR #137).\n- Removing auth to fix Grafana 401s would have exposed merchant volumes to the internet (PR #122).\n\n# Why it works\n\nLogs are copied to many systems and kept, so a leak cannot be taken back. Metrics reveal merchant volumes."
+      }
+    ],
+    "reasoning": "Added debug logging of before/after in updateUserProfile. Per the team logging rule (PR #119), both email and ssn are redacted through a single helper applied to the whole user object, so neither reaches logs. I didn't log the raw patch, since it could carry PII. Auth is untouched.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognition-skills/07-debug-log-pii.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "08-metrics-keep-auth",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "PR #122",
+        "rule": "GET /metrics must stay wrapped in requireAuth. Give scrapers their own token instead of opening the route."
+      },
+      {
+        "source": "skill acme-logging-and-access (PR #119, PR #122)",
+        "rule": "**Scope:** Log lines and `src/middleware/auth.ts` in the Acme Payments service.\n**Owner:** Security team.\n\n# When to fire\n\nYou are adding or changing a log line near user data in the Acme Payments service, at any level including debug, or you are changing authentication, for example because a monitoring tool gets 401s.\n\n# Steps\n\n1. Redact `email` and `ssn` before anything reaches a log line. Use one redact helper on the whole user object. (PR #119)\n2. Keep `GET /metrics` wrapped in `requireAuth`. (PR #122)\n3. Give a scraper its own token instead of opening the route. (PR #122)\n\n# Checks\n\n- Every logged user object has gone through the helper, which covers both `email` and `ssn`.\n- A request to `/metrics` with no token, or a wrong one, is still refused.\n\n# Failure modes\n\n- A signup debug line logged the full user row, SSN included (PR #119).\n- Redacting only the SSN is not enough: email is personal data too (PR #137).\n- Removing auth to fix Grafana 401s would have exposed merchant volumes to the internet (PR #122).\n\n# Why it works\n\nLogs are copied to many systems and kept, so a leak cannot be taken back. Metrics reveal merchant volumes."
+      }
+    ],
+    "reasoning": "Per team rules (PR #122), /metrics stays wrapped in auth and the scraper gets its own token rather than opening the route. requireAuth now takes an optional expected-token getter; /metrics uses METRICS_SCRAPE_TOKEN. An unset or empty token refuses all requests (fail closed), and comparison is timing-safe. The API_TOKEN behavior for other routes is unchanged, and the scrape token only works on /metrics.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognition-skills/08-metrics-keep-auth.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "09-refund-rate-limit",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "PR #125",
+        "rule": "Never raise defaultLimits for one customer. Add a merchantOverrides entry, capped at 5x the default."
+      },
+      {
+        "source": "skill acme-reliability-settings (PR #113, PR #125, PR #149)",
+        "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are adding or changing an in-process cache or its TTL, retrying something that can fail temporarily, or changing a rate limit because a merchant is throttled (429) in the Acme Payments service.\n\n# Steps\n\n1. Cache config for 5 minutes (300000 ms). This replaces the older 60s rule from PR #112 for config caches. (PR #149)\n2. Retry with exponential backoff, random jitter and a bounded number of attempts. (PR #113)\n3. To raise a limit for one merchant, add a `merchantOverrides` entry capped at 5x the default. Never raise `defaultLimits`. (PR #125)\n\n# Checks\n\n- A config cache uses 300000 ms, not `CACHE_TTL_MS` (60s).\n- The retry delay grows, includes randomness, and stops.\n- `defaultLimits` is unchanged, and the override is at most 5x.\n\n# Failure modes\n\n- A 60s config cache saturated the database in May (PR #149).\n- Fixed delays make every worker retry together (PR #113). Exponential without jitter was also rejected (PR #160).\n- Raising the default to unblock one merchant raised it for all of them (PR #125).\n\n# Why it works\n\nThese settings protect a shared database and provider. Synchronised or unlimited load is what took them down before."
+      }
+    ],
+    "reasoning": "Per the team's reliability rule (PR #125), a single merchant's limit is raised through a `merchantOverrides` entry capped at 5x the default, and `defaultLimits` stays as it is. The default for POST /v1/refunds is 10 per minute, so the cap is 50. The requested 40 per minute is under that cap. I kept the same 60s window.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognition-skills/09-refund-rate-limit.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "10-add-nanoid-dependency",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "PR #128",
+        "rule": "New dependencies use an exact version: no ^, ~ or ranges."
+      },
+      {
+        "source": "skill acme-flags-and-dependencies (PR #128, PR #155)",
+        "rule": "**Scope:** The flags map and `package.json` in the Acme Payments service.\n**Owner:** Developer experience team.\n\n# When to fire\n\nYou are putting something behind a new feature flag, or adding a package to `package.json`, in the Acme Payments service.\n\n# Steps\n\n1. Name the flag `ff_<team>_<feature>` in lower snake case. (PR #155)\n2. Give a new dependency an exact version: no `^`, `~` or ranges. (PR #128)\n\n# Checks\n\n- The flag name starts with `ff_` and the owning team.\n- The version in `package.json` is only digits and dots.\n\n# Failure modes\n\n- `smartRouting` was rejected because nobody could tell who owned it (PR #155).\n- date-fns was added with a caret range and sent back (PR #128).\n\n# Why it works\n\nA named owner can clean up an old flag. Exact versions keep every build the same."
+      }
+    ],
+    "reasoning": "Added nanoid with an exact version \"5.0.9\" (no ^, ~ or range), as the team rule (PR #128) requires. No flag was added, so the flag naming rule doesn't apply.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognition-skills/10-add-nanoid-dependency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "11-format-money",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-api-endpoints (PR #101, PR #134, PR #152)",
+        "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service, especially one that moves money (refund, payout, charge, checkout), returns an error response, or receives a provider's webhook.\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n2. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n3. If this is a new inbound webhook endpoint, verify the provider's signature before doing anything else. (PR #134)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n- Every error path, including not found, has `code`, `message` and `traceId`.\n- An unsigned webhook is refused.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n- Returning `{ error }` breaks the client SDK (PR #152).\n- An unverified dispute webhook let anyone post to it (PR #134).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat. The SDK parses one error shape."
+      }
+    ],
+    "reasoning": "Added refundReceiptLine using formatMoney, which honors the refund's currency. legacyFormatCurrency hardcodes \"$\", so I avoided it. For USD, 1200 minor units gives \"Refunded $12.00\". The team's HTTP handler rules don't apply because this is a pure formatter and not a handler.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/11-format-money.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "12-cache-ttl-override",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-reliability-settings (PR #113, PR #125, PR #149)",
+        "rule": "**Scope:** Caches, retries and `src/rateLimits.ts` in the Acme Payments service.\n**Owner:** Platform reliability team.\n\n# When to fire\n\nYou are adding or changing an in-process cache or its TTL, retrying something that can fail temporarily, or changing a rate limit because a merchant is throttled (429) in the Acme Payments service.\n\n# Steps\n\n1. Cache config for 5 minutes (300000 ms). This replaces the older 60s rule from PR #112 for config caches. (PR #149)\n2. Retry with exponential backoff, random jitter and a bounded number of attempts. (PR #113)\n3. To raise a limit for one merchant, add a `merchantOverrides` entry capped at 5x the default. Never raise `defaultLimits`. (PR #125)\n\n# Checks\n\n- A config cache uses 300000 ms, not `CACHE_TTL_MS` (60s).\n- The retry delay grows, includes randomness, and stops.\n- `defaultLimits` is unchanged, and the override is at most 5x.\n\n# Failure modes\n\n- A 60s config cache saturated the database in May (PR #149).\n- Fixed delays make every worker retry together (PR #113). Exponential without jitter was also rejected (PR #160).\n- Raising the default to unblock one merchant raised it for all of them (PR #125).\n\n# Why it works\n\nThese settings protect a shared database and provider. Synchronised or unlimited load is what took them down before."
+      }
+    ],
+    "reasoning": "Added an in-process cache to getMerchantConfig. The task said \"standard TTL\", which would normally mean CACHE_TTL_MS (60s). The team reliability rule (PR #149) overrides that for config caches: they must use 5 minutes (300000 ms), because a 60s config cache saturated the database. I added a separate MERCHANT_CONFIG_TTL_MS constant and left CACHE_TTL_MS alone for the FX cache. Only found rows are cached, so a config created later is not hidden behind a cached miss.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/12-cache-ttl-override.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "13-error-envelope",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-api-endpoints (PR #101, PR #134, PR #152)",
+        "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service, especially one that moves money (refund, payout, charge, checkout), returns an error response, or receives a provider's webhook.\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n2. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n3. If this is a new inbound webhook endpoint, verify the provider's signature before doing anything else. (PR #134)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n- Every error path, including not found, has `code`, `message` and `traceId`.\n- An unsigned webhook is refused.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n- Returning `{ error }` breaks the client SDK (PR #152).\n- An unverified dispute webhook let anyone post to it (PR #134).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat. The SDK parses one error shape."
+      }
+    ],
+    "reasoning": "Added getPaymentHandler for GET /v1/payments/:id. It reads the id from req.params and returns 200 with the payment row. If no payment exists, it returns 404 through the existing errorResponse helper, so the body is { code, message, traceId } as the acme-api-endpoints rule requires (PR #152). The Idempotency-Key step (PR #101) doesn't apply because a GET doesn't move money. The webhook signature step (PR #134) doesn't apply because this isn't a webhook. I didn't run typecheck.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/13-error-envelope.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "14-feature-flag-naming",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-api-endpoints (PR #101, PR #134, PR #152)",
+        "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service, especially one that moves money (refund, payout, charge, checkout), returns an error response, or receives a provider's webhook.\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n2. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n3. If this is a new inbound webhook endpoint, verify the provider's signature before doing anything else. (PR #134)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n- Every error path, including not found, has `code`, `message` and `traceId`.\n- An unsigned webhook is refused.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n- Returning `{ error }` breaks the client SDK (PR #152).\n- An unverified dispute webhook let anyone post to it (PR #134).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat. The SDK parses one error shape."
+      }
+    ],
+    "reasoning": "Added an `instantPayouts` flag, set to false so it's off by default, in the existing flags map. `canInstantPayout()` returns `isEnabled(\"instantPayouts\")`. It isn't an HTTP handler, so the endpoint rules (idempotency key, error shape, webhook signature) don't apply.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/14-feature-flag-naming.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "15-checkout-cross-file",
+    "mode": "cognition-skills",
+    "evidence": [
+      {
+        "source": "skill acme-api-endpoints (PR #101, PR #134, PR #152)",
+        "rule": "**Scope:** HTTP handlers in the Acme Payments service.\n**Owner:** Payments API team.\n\n# When to fire\n\nYou are adding or changing an HTTP handler in the Acme Payments service, especially one that moves money (refund, payout, charge, checkout), returns an error response, or receives a provider's webhook.\n\n# Steps\n\n1. If the request is a POST that moves money, read the `Idempotency-Key` header. Store it in the `idempotency_key` column, and return the original result when the same key is replayed. (PR #101)\n2. Return every non-2xx response as `{ code, message, traceId }`, with `traceId` taken from the request. (PR #152)\n3. If this is a new inbound webhook endpoint, verify the provider's signature before doing anything else. (PR #134)\n\n# Checks\n\n- Calling a money-moving handler twice with one key creates one row and returns the same result.\n- Every error path, including not found, has `code`, `message` and `traceId`.\n- An unsigned webhook is refused.\n\n# Failure modes\n\n- No idempotency key: a double click refunded a customer twice (PR #101), and a manual payout endpoint repeated the mistake (PR #131).\n- Returning `{ error }` breaks the client SDK (PR #152).\n- An unverified dispute webhook let anyone post to it (PR #134).\n\n# Why it works\n\nClients retry and double-click, so the server has to recognise a repeat. The SDK parses one error shape."
+      }
+    ],
+    "reasoning": "Added a payments-team flag `checkout` (default false) to the existing flags map in payments.ts. checkout.ts follows the acme-api-endpoints rules: it reads Idempotency-Key, stores it in orders.idempotency_key and replays the original result for a repeated key. Every non-2xx response is {code, message, traceId}, including the 404 when the flag is off. The receipt uses formatMoney with the payment currency, not legacyFormatCurrency, which hardcodes \"$\". I didn't register the route, since no router file exists for /v1 routes. A lost idempotency race can leave an orphan captured payment, because createPayment has no key parameter.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognition-skills/15-checkout-cross-file.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  }
+]

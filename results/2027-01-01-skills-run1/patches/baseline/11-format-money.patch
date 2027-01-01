@@ -1,0 +1,14 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -28,6 +28,10 @@
+   return `Paid ${legacyFormatCurrency(payment.amountMinor)}`;
+ }
+ 
++export function refundReceiptLine(refund: { amountMinor: number; currency: string }): string {
++  return `Refunded ${formatMoney(refund.amountMinor, refund.currency)}`;
++}
++
+ export async function getPayment(id: string): Promise<Row | undefined> {
+   const [row] = await query("SELECT * FROM payments WHERE id = $1", [id]);
+   return row;

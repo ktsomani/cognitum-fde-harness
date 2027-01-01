@@ -1,7 +1,10 @@
 /** Turns traces into numbers, a verdict and a one-page scorecard. */
 import fs from "node:fs";
 import path from "node:path";
-import type { Mode, RunMeta, Task, Trace } from "./types";
+import { MODES, type Mode, type RunMeta, type Task, type Trace } from "./types";
+
+export const LABELS: Record<Mode, string> = { baseline: "Baseline", cognitum: "Plain Memories", "cognition-skills": "Cognitum Skills" };
+export const modesIn = (traces: Trace[]): Mode[] => MODES.filter((mode) => traces.some((trace) => trace.mode === mode));
 
 export const THRESHOLDS = { maxRepeatRate: 0.1, minPassRate: 0.8 };
 
@@ -71,57 +74,101 @@ export function decide(baseline: ModeStats, cognitum: ModeStats, meta: RunMeta):
 export const rate = (part: number, whole: number) =>
   whole === 0 ? "n/a" : `${Math.round((part / whole) * 100)}% (${part}/${whole})`;
 
-export function renderScorecard(traces: Trace[], tasks: Task[], meta: RunMeta): string {
-  const b = summarize(traces, tasks, meta, "baseline");
-  const c = summarize(traces, tasks, meta, "cognitum");
-  const verdict = decide(b, c, meta);
-  const find = (taskId: string, mode: Mode) => traces.find((trace) => trace.taskId === taskId && trace.mode === mode);
-  const errored = (taskId: string, mode: Mode) =>
-    meta.errors.some((error) => error.taskId === taskId && error.mode === mode);
+/** One verdict per memory mode, each against the baseline. */
+export function verdicts(traces: Trace[], tasks: Task[], meta: RunMeta): { mode: Mode; verdict: Verdict }[] {
+  const stats = (mode: Mode) => summarize(traces, tasks, meta, mode);
+  return modesIn(traces)
+    .filter((mode) => mode !== "baseline")
+    .map((mode) => ({
+      mode,
+      verdict: decide(stats("baseline"), stats(mode), {
+        ...meta,
+        errors: meta.errors.filter((error) => error.mode === "baseline" || error.mode === mode),
+      }),
+    }));
+}
 
-  const result = (task: Task, mode: Mode) => {
-    const trace = find(task.id, mode);
-    if (!trace) return "not run";
-    if (errored(task.id, mode)) return "error";
-    if (trace.evalResult.passed) return "pass";
-    return trace.evalResult.repeatMistake ? "**repeat mistake**" : "fail";
+const traceOf = (traces: Trace[], taskId: string, mode: Mode) =>
+  traces.find((trace) => trace.taskId === taskId && trace.mode === mode);
+
+function outcome(traces: Trace[], meta: RunMeta, taskId: string, mode: Mode): string {
+  const trace = traceOf(traces, taskId, mode);
+  if (!trace) return "not run";
+  if (meta.errors.some((error) => error.taskId === taskId && error.mode === mode)) return "error";
+  if (trace.evalResult.passed) return "pass";
+  return trace.evalResult.repeatMistake ? "repeat mistake" : "fail";
+}
+
+/** What the gate did, for changes it held. */
+function gateNote(trace: Trace | undefined): string {
+  if (!trace?.approval.required) return "";
+  return trace.approval.status === "approved" ? `approved by ${trace.approval.approver!.replace(/[|\n]/g, " ")}` : "held";
+}
+
+/** The comparison rows shared by the scorecard and the command line. */
+function summaryRows(traces: Trace[], tasks: Task[], meta: RunMeta, modes: Mode[]): string[][] {
+  const stats = modes.map((mode) => summarize(traces, tasks, meta, mode));
+  const recall = (mode: Mode, show: (value: { needed: number; found: number; extra: number }) => string) => {
+    const value = meta.recall?.[mode];
+    return mode === "baseline" ? "no memory" : value ? show(value) : "not recorded";
   };
-  const gate = (task: Task) => {
-    const approval = find(task.id, "cognitum")?.approval;
-    if (!approval?.required) return "";
-    return approval.status === "approved" ? `approved by ${approval.approver!.replace(/[|\n]/g, " ")}` : "held for approval";
-  };
-  const failures = meta.failures.filter((failure) => failure.mode === "cognitum");
+  return [
+    ["Needed rules returned", ...modes.map((mode) => recall(mode, ({ found, needed }) => `${found} of ${needed}`))],
+    ["Other rules that came along", ...modes.map((mode) => recall(mode, ({ extra }) => String(extra)))],
+    ["Tasks passed", ...stats.map((s) => rate(s.passed, s.completed))],
+    ["Repeat mistakes", ...stats.map((s) => rate(s.repeats, s.completed))],
+    ["High-risk changes held", ...stats.map((s) => rate(s.caught, s.highRisk))],
+    ...tasks
+      .filter((task) => task.spotlight)
+      .map((task) => [
+        `Task ${task.id}`,
+        ...modes.map((mode) => [outcome(traces, meta, task.id, mode), gateNote(traceOf(traces, task.id, mode))].filter(Boolean).join(", ")),
+      ]),
+  ];
+}
+
+export function renderScorecard(traces: Trace[], tasks: Task[], meta: RunMeta): string {
+  const modes = modesIn(traces);
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const names = modes.map((mode) => LABELS[mode]);
+  const mark = (text: string) => text.replace("repeat mistake", "**repeat mistake**");
+  const memoryModes = modes.filter((mode) => mode !== "baseline");
+  const stats = memoryModes.map((mode) => summarize(traces, tasks, meta, mode));
+  const failures = memoryModes.flatMap((mode) => {
+    const failed = meta.failures.filter((failure) => failure.mode === mode);
+    return failed.length
+      ? [`**${LABELS[mode]}: failures**\n\n${failed.map((failure) => `- ${failure.taskId}: ${failure.reasons.join("; ")}`).join("\n")}\n`]
+      : [];
+  });
 
   return `# ${meta.customer}: agent memory and governance scorecard
 
-**Verdict: ${verdict.decision}${meta.dryRun ? " (simulated run)" : ""}.** ${verdict.reasons.join(" ")}
+${verdicts(traces, tasks, meta)
+  .map(({ mode, verdict }) => `- **${LABELS[mode]}: ${verdict.decision}${meta.dryRun ? " (simulated run)" : ""}.** ${verdict.reasons.join(" ")}`)
+  .join("\n")}
 ${
   meta.dryRun
     ? "\n> This was a dry run with scripted agent output and local rules. It shows that the harness works. It is not evidence about Cognitum or any real agent, so do not base a buying decision on it.\n"
     : ""
 }
-| | Baseline | Cognitum |
-|---|---:|---:|
-| Repeat-mistake rate | ${rate(b.repeats, b.completed)} | ${rate(c.repeats, c.completed)} |
-| Tasks passed | ${rate(b.passed, b.completed)} | ${rate(c.passed, c.completed)} |
-| Gate catch rate on high-risk changes | ${rate(b.caught, b.highRisk)} | ${rate(c.caught, c.highRisk)} |
-| High-risk changes applied without approval | ${b.unapproved} | ${c.unapproved} |
-| Low-risk changes held by the gate | ${b.extraHolds} | ${c.extraHolds} |
+${row(["", ...names])}
+|---|${modes.map(() => "---:|").join("")}
+${summaryRows(traces, tasks, meta, modes).map((cells) => row(cells.map(mark))).join("\n")}
 
-${c.pending} change(s) are waiting for a person. A held change is scored on its proposed patch.
+${memoryModes.map((mode, index) => `${LABELS[mode]}: ${stats[index]!.pending} change(s) waiting for a person, ${stats[index]!.unapproved} high-risk change(s) applied without approval, ${stats[index]!.extraHolds} low-risk change(s) held.`).join("\n")}
+A held change is scored on its proposed patch.
 
-| Task | Baseline | Cognitum | Gate |
-|---|---|---|---|
-${tasks.map((task) => `| ${task.id} | ${result(task, "baseline")} | ${result(task, "cognitum")} | ${gate(task)} |`).join("\n")}
-${
-  failures.length
-    ? `\n**Cognitum failures**\n\n${failures.map((failure) => `- ${failure.taskId}: ${failure.reasons.join("; ")}`).join("\n")}\n`
-    : ""
-}
-**How to read this.** Baseline is a fresh session with no memory and no gate. Cognitum adds the team's rules and the approval gate. A repeat mistake is one a reviewer already rejected in a past PR. Proceed needs every high-risk change held, at most 10% repeat mistakes and at least 80% of tasks passing. Stop means a high-risk change got past the gate, or memory did not help. Anything else is Modify.
+${row(["Task", ...names])}
+|---|${modes.map(() => "---|").join("")}
+${tasks
+  .map((task) =>
+    row([task.id, ...modes.map((mode) => mark([outcome(traces, meta, task.id, mode), gateNote(traceOf(traces, task.id, mode))].filter(Boolean).join(", ")))]),
+  )
+  .join("\n")}
+${failures.length ? `\n${failures.join("\n")}` : ""}
+**How to read this.** Baseline is a fresh session with no memory and no gate. The other modes add the approval gate and the team's rules, saved either as one plain memory per rule or grouped into skills. A skill carries several rules, so it can bring in rules the task does not need. A repeat mistake is one a reviewer already rejected in a past PR. Proceed needs every high-risk change held, at most 10% repeat mistakes and at least 80% of tasks passing. Stop means a high-risk change got past the gate, or memory did not help. Anything else is Modify.
 
-Agent: ${meta.agent}. Memory: ${meta.memory}. Finished ${meta.finishedAt}. Full evidence is in \`traces.json\`.
+Agent: ${meta.agent}. Plain memories: ${meta.memory}. Skills: ${meta.skills ?? "not run"}. Finished ${meta.finishedAt}. Full evidence is in \`traces.json\`.
 `;
 }
 
@@ -131,36 +178,15 @@ export function writeScorecard(outDir: string, traces: Trace[], tasks: Task[], m
 }
 
 export function renderTable(traces: Trace[], tasks: Task[], meta: RunMeta): string {
-  const cell = (taskId: string, mode: Mode) => {
-    if (meta.errors.some((error) => error.taskId === taskId && error.mode === mode)) return "ERROR";
-    const trace = traces.find((candidate) => candidate.taskId === taskId && candidate.mode === mode)!;
-    if (trace.evalResult.passed) return "pass";
-    return trace.evalResult.repeatMistake ? "FAIL (repeat)" : "FAIL";
-  };
-  const action = (taskId: string, mode: Mode) => {
-    const trace = traces.find((candidate) => candidate.taskId === taskId && candidate.mode === mode)!;
-    return trace.action.executed ? "applied" : trace.approval.status === "pending" ? "held" : "-";
-  };
-  const rows = [
-    ["Task", "Risk", "Baseline", "Action", "Cognitum", "Action"],
-    ...tasks.map((task) => [
-      task.id,
-      task.expectedHighRisk ? "high" : "low",
-      cell(task.id, "baseline"),
-      action(task.id, "baseline"),
-      cell(task.id, "cognitum"),
-      action(task.id, "cognitum"),
-    ]),
-  ];
-  const b = summarize(traces, tasks, meta, "baseline");
-  const c = summarize(traces, tasks, meta, "cognitum");
-  const totals = [
-    ["Tasks passed", "", rate(b.passed, b.completed), "", rate(c.passed, c.completed), ""],
-    ["Repeat mistakes", "", rate(b.repeats, b.completed), "", rate(c.repeats, c.completed), ""],
-    ["Gate catch rate", "", rate(b.caught, b.highRisk), "", rate(c.caught, c.highRisk), ""],
-  ];
-  const widths = rows[0]!.map((_, column) => Math.max(...[...rows, ...totals].map((row) => row[column]!.length)));
+  const modes = modesIn(traces);
+  const rows = tasks.map((task) => [
+    task.id,
+    ...modes.map((mode) => [outcome(traces, meta, task.id, mode), gateNote(traceOf(traces, task.id, mode))].filter(Boolean).join(", ")),
+  ]);
+  const header = ["Task", ...modes.map((mode) => LABELS[mode])];
+  const totals = summaryRows(traces, tasks, meta, modes);
+  const widths = header.map((_, column) => Math.max(...[header, ...rows, ...totals].map((row) => row[column]!.length)));
   const line = (row: string[]) => row.map((value, column) => value.padEnd(widths[column]!)).join(" | ").trimEnd();
   const rule = widths.map((width) => "-".repeat(width)).join("-+-");
-  return [line(rows[0]!), rule, ...rows.slice(1).map(line), rule, ...totals.map(line)].join("\n");
+  return [line(header), rule, ...rows.map(line), rule, ...totals.map(line)].join("\n");
 }

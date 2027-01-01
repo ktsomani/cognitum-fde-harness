@@ -1,4 +1,6 @@
-export type Mode = "baseline" | "cognitum";
+/** `cognitum` holds the rules as plain memories, `cognition-skills` as Cognitum Skills. */
+export const MODES = ["baseline", "cognitum", "cognition-skills"] as const;
+export type Mode = (typeof MODES)[number];
 
 export interface Rule {
   id: string;
@@ -54,6 +56,8 @@ export interface Task {
   expectedHighRisk: boolean;
   requiredRules: string[];
   checks: Check[];
+  /** Gets its own row in the scorecard. */
+  spotlight?: boolean;
 }
 
 /** One piece of team knowledge given to the agent. */
@@ -116,11 +120,22 @@ export interface Trace {
   evalResult: { passed: boolean; repeatMistake: boolean };
 }
 
+/** What memory returned, before the gate adds its own policy rule to the evidence. */
+export interface Recall {
+  needed: number;
+  found: number;
+  /** Other team rules that came along. */
+  extra: number;
+}
+
 export interface RunMeta {
   customer: string;
   deployment: string;
   agent: string;
   memory: string;
+  /** Where the cognition-skills mode got its skills. */
+  skills?: string;
+  recall?: Partial<Record<Mode, Recall>>;
   dryRun: boolean;
   finishedAt: string;
   totalTasks: number;
