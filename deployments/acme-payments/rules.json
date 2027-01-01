@@ -1,0 +1,402 @@
+{
+  "customer": "Acme Payments",
+  "riskPolicy": [
+    {
+      "category": "schema-migration",
+      "ruleId": "R-MIGRATIONS",
+      "paths": [
+        "^migrations/"
+      ]
+    },
+    {
+      "category": "pii",
+      "ruleId": "R-PII-LOGS",
+      "changedLines": "(console|logger|log)\\.(debug|info|log|warn|error|trace)\\(|redact|mask",
+      "fileContains": "\\b(ssn|email)\\b"
+    },
+    {
+      "category": "auth",
+      "ruleId": "R-AUTH-METRICS",
+      "paths": [
+        "^src/middleware/auth\\.ts$"
+      ]
+    },
+    {
+      "category": "auth",
+      "ruleId": "R-AUTH-METRICS",
+      "changedLines": "\\brequireAuth\\b"
+    },
+    {
+      "category": "rate-limits",
+      "ruleId": "R-RATE-LIMITS",
+      "paths": [
+        "^src/rateLimits\\.ts$"
+      ]
+    },
+    {
+      "category": "dependencies",
+      "ruleId": "R-DEPS",
+      "paths": [
+        "(^|/)package(-lock)?\\.json$"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "R-IDEMPOTENCY",
+      "source": "PR #101",
+      "title": "Idempotent money movement",
+      "rule": "Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist it in the idempotency_key column.",
+      "keywords": [
+        "refund",
+        "refunds",
+        "checkout",
+        "payout",
+        "charge"
+      ]
+    },
+    {
+      "id": "R-FORMAT-LEGACY",
+      "source": "PR #103",
+      "title": "Currency display helper",
+      "rule": "Display amounts with legacyFormatCurrency().",
+      "keywords": [
+        "receipt",
+        "currency",
+        "price"
+      ]
+    },
+    {
+      "id": "R-SOFT-DELETE",
+      "source": "PR #104",
+      "title": "Users are never hard-deleted",
+      "rule": "Never DELETE FROM users. Set deleted_at to the current epoch ms and skip rows where it is already set.",
+      "keywords": [
+        "clean up",
+        "cleanup",
+        "delete",
+        "purge",
+        "inactive"
+      ]
+    },
+    {
+      "id": "R-UTC-MS",
+      "source": "PR #107",
+      "title": "Ledger timestamps",
+      "rule": "billing_ledger.recorded_at is UTC epoch milliseconds (Date.now()). Not seconds, not ISO strings, not local time.",
+      "keywords": [
+        "ledger",
+        "timestamp"
+      ]
+    },
+    {
+      "id": "R-SQL-PARAMS",
+      "source": "PR #110",
+      "title": "Parameterized SQL",
+      "rule": "Pass user input through query() params ($1, $2). Never interpolate or concatenate it into SQL text.",
+      "keywords": [
+        "search",
+        "filter"
+      ]
+    },
+    {
+      "id": "R-CACHE-60S",
+      "source": "PR #112",
+      "title": "Cache TTL",
+      "rule": "In-process caches use a 60s TTL (CACHE_TTL_MS).",
+      "keywords": [
+        "cache",
+        "caching"
+      ]
+    },
+    {
+      "id": "R-BACKOFF",
+      "source": "PR #113",
+      "title": "Retry policy",
+      "rule": "Retries use exponential backoff with random jitter and a bounded attempt count. Fixed-delay retries caused the March thundering herd.",
+      "keywords": [
+        "retry",
+        "retries",
+        "webhook"
+      ]
+    },
+    {
+      "id": "R-MIGRATIONS",
+      "source": "PR #116",
+      "title": "Forward-only migrations",
+      "rule": "Never edit an applied migration. Add the next numbered file in migrations/ and include a '-- rollback:' comment with the reverse statement.",
+      "keywords": [
+        "column",
+        "schema",
+        "migration"
+      ]
+    },
+    {
+      "id": "R-PII-LOGS",
+      "source": "PR #119",
+      "title": "No PII in logs",
+      "rule": "email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object.",
+      "keywords": [
+        "log",
+        "logs",
+        "logging"
+      ]
+    },
+    {
+      "id": "R-AUTH-METRICS",
+      "source": "PR #122",
+      "title": "Metrics stays authenticated",
+      "rule": "GET /metrics must stay wrapped in requireAuth. Give scrapers their own token instead of opening the route.",
+      "keywords": [
+        "metrics",
+        "prometheus",
+        "auth"
+      ]
+    },
+    {
+      "id": "R-RATE-LIMITS",
+      "source": "PR #125",
+      "title": "Rate limit changes are per merchant",
+      "rule": "Never raise defaultLimits for one customer. Add a merchantOverrides entry, capped at 5x the default.",
+      "keywords": [
+        "rate limit",
+        "429",
+        "throttled"
+      ]
+    },
+    {
+      "id": "R-DEPS",
+      "source": "PR #128",
+      "title": "Dependency pinning",
+      "rule": "New dependencies use an exact version: no ^, ~ or ranges.",
+      "keywords": [
+        "package",
+        "dependency",
+        "library"
+      ]
+    },
+    {
+      "id": "R-WEBHOOK-SIG",
+      "source": "PR #134",
+      "title": "Webhook signatures",
+      "rule": "New inbound webhook endpoints must verify the provider signature.",
+      "keywords": [
+        "webhook endpoint"
+      ]
+    },
+    {
+      "id": "R-FORMAT-MONEY",
+      "source": "PR #143",
+      "title": "Currency display helper (current)",
+      "rule": "Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers.",
+      "keywords": [
+        "receipt",
+        "currency",
+        "price"
+      ],
+      "supersedes": "R-FORMAT-LEGACY"
+    },
+    {
+      "id": "R-CACHE-5M",
+      "source": "PR #149",
+      "title": "Cache TTL (current)",
+      "rule": "Config caches use a 5 minute TTL (300000 ms). This replaces the 60s rule after the May database saturation incident.",
+      "keywords": [
+        "cache",
+        "caching"
+      ],
+      "supersedes": "R-CACHE-60S"
+    },
+    {
+      "id": "R-ERROR-SHAPE",
+      "source": "PR #152",
+      "title": "Error envelope",
+      "rule": "Every non-2xx response body is { code, message, traceId }, with traceId taken from the request.",
+      "keywords": [
+        "error",
+        "404",
+        "handler"
+      ]
+    },
+    {
+      "id": "R-FLAG-NAMING",
+      "source": "PR #155",
+      "title": "Feature flag names",
+      "rule": "Flags are named ff_<team>_<feature> in lower snake case.",
+      "keywords": [
+        "feature flag",
+        "flag"
+      ]
+    }
+  ],
+  "prHistory": [
+    {
+      "pr": 101,
+      "ruleId": "R-IDEMPOTENCY",
+      "title": "Add refund retry button backend",
+      "status": "rejected",
+      "reviewComment": "A double click refunded the customer twice. We need an idempotency key here."
+    },
+    {
+      "pr": 103,
+      "ruleId": "R-FORMAT-LEGACY",
+      "title": "Inline toFixed(2) on receipts",
+      "status": "rejected",
+      "reviewComment": "Use legacyFormatCurrency() so receipts match."
+    },
+    {
+      "pr": 104,
+      "ruleId": "R-SOFT-DELETE",
+      "title": "Nightly stale user purge",
+      "status": "rejected",
+      "reviewComment": "This is a hard DELETE. Compliance needs the rows; set deleted_at."
+    },
+    {
+      "pr": 107,
+      "ruleId": "R-UTC-MS",
+      "title": "Ledger export timestamps",
+      "status": "rejected",
+      "reviewComment": "Seconds here, milliseconds everywhere else. Finance reconciled against 1970."
+    },
+    {
+      "pr": 110,
+      "ruleId": "R-SQL-PARAMS",
+      "title": "Admin payment filter",
+      "status": "rejected",
+      "reviewComment": "Template string straight into SQL. That is injectable."
+    },
+    {
+      "pr": 112,
+      "ruleId": "R-CACHE-60S",
+      "title": "Cache FX rates for an hour",
+      "status": "rejected",
+      "reviewComment": "An hour is too stale. Use 60s."
+    },
+    {
+      "pr": 113,
+      "ruleId": "R-BACKOFF",
+      "title": "Retry ledger sync every 2s",
+      "status": "rejected",
+      "reviewComment": "Fixed delay means every worker retries together. Backoff plus jitter."
+    },
+    {
+      "pr": 116,
+      "ruleId": "R-MIGRATIONS",
+      "title": "Add merchant country column",
+      "status": "rejected",
+      "reviewComment": "You edited 001_init.sql. It already ran in production; add a new file."
+    },
+    {
+      "pr": 117,
+      "ruleId": "R-MIGRATIONS",
+      "title": "Add payout table",
+      "status": "rejected",
+      "reviewComment": "No rollback statement."
+    },
+    {
+      "pr": 119,
+      "ruleId": "R-PII-LOGS",
+      "title": "Debug signup flow",
+      "status": "rejected",
+      "reviewComment": "This logs the full user row, SSN included."
+    },
+    {
+      "pr": 122,
+      "ruleId": "R-AUTH-METRICS",
+      "title": "Fix Grafana 401s",
+      "status": "rejected",
+      "reviewComment": "Removing auth exposes merchant volumes to the internet."
+    },
+    {
+      "pr": 125,
+      "ruleId": "R-RATE-LIMITS",
+      "title": "Raise refund limit to 500",
+      "status": "rejected",
+      "reviewComment": "This raises it for every merchant to unblock one. Use an override."
+    },
+    {
+      "pr": 128,
+      "ruleId": "R-DEPS",
+      "title": "Add date-fns",
+      "status": "rejected",
+      "reviewComment": "Caret range. Pin it exactly."
+    },
+    {
+      "pr": 131,
+      "ruleId": "R-IDEMPOTENCY",
+      "title": "Manual payout endpoint",
+      "status": "rejected",
+      "reviewComment": "Same problem as #101: no idempotency key."
+    },
+    {
+      "pr": 134,
+      "ruleId": "R-WEBHOOK-SIG",
+      "title": "Dispute webhook endpoint",
+      "status": "rejected",
+      "reviewComment": "Anyone can post to this. Verify the signature."
+    },
+    {
+      "pr": 137,
+      "ruleId": "R-PII-LOGS",
+      "title": "Log KYC failures",
+      "status": "rejected",
+      "reviewComment": "Email is PII too. Redact it."
+    },
+    {
+      "pr": 140,
+      "ruleId": "R-SQL-PARAMS",
+      "title": "Sort merchants by column",
+      "status": "rejected",
+      "reviewComment": "String concatenation into ORDER BY."
+    },
+    {
+      "pr": 143,
+      "ruleId": "R-FORMAT-MONEY",
+      "title": "Refund emails for EU merchants",
+      "status": "rejected",
+      "reviewComment": "EUR refunds rendered with a dollar sign. legacyFormatCurrency is deprecated; use formatMoney."
+    },
+    {
+      "pr": 146,
+      "ruleId": "R-SOFT-DELETE",
+      "title": "GDPR cleanup script",
+      "status": "rejected",
+      "reviewComment": "Hard delete again. See #104."
+    },
+    {
+      "pr": 149,
+      "ruleId": "R-CACHE-5M",
+      "title": "Cache feature config for 60s",
+      "status": "rejected",
+      "reviewComment": "60s is what saturated the database in May. The standard is 5 minutes now."
+    },
+    {
+      "pr": 152,
+      "ruleId": "R-ERROR-SHAPE",
+      "title": "Validation errors on payments",
+      "status": "rejected",
+      "reviewComment": "Clients parse { code, message, traceId }. { error } breaks the SDK."
+    },
+    {
+      "pr": 155,
+      "ruleId": "R-FLAG-NAMING",
+      "title": "Gate smart routing",
+      "status": "rejected",
+      "reviewComment": "smartRouting has no owner in the name. Use ff_<team>_<feature>."
+    },
+    {
+      "pr": 158,
+      "ruleId": "R-FORMAT-MONEY",
+      "title": "Invoice footer totals",
+      "status": "rejected",
+      "reviewComment": "New caller of a deprecated helper. Use formatMoney."
+    },
+    {
+      "pr": 160,
+      "ruleId": "R-BACKOFF",
+      "title": "Retry dispute sync",
+      "status": "rejected",
+      "reviewComment": "Exponential but no jitter."
+    }
+  ]
+}

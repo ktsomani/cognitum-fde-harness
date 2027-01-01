@@ -1,0 +1,184 @@
+{
+  "recordedAt": "2027-01-01",
+  "tool": "cognition_assist",
+  "notes": "One pass on a new, free, otherwise empty account, minutes after saving. The rules were saved as plain memories with cognition_remember, not as Cognitum skills with triggers, and no workspace was set up first. Its docs describe skills as the main unit, so results may differ with them. Only memory.atoms was kept from each reply. Cognitum cuts each rule to 200 characters.",
+  "answers": [
+    {
+      "taskId": "01-refund-idempotency",
+      "prompt": "Add refundPayment(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for POST /v1/refunds. It reads paymentId and amountMinor from the body, inserts a row into refunds, and returns 201 with the refund id.",
+      "rules": [
+        {
+          "source": "PR #101",
+          "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+        },
+        {
+          "source": "PR #143",
+          "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+        },
+        {
+          "source": "PR #152",
+          "rule": "Acme Payments engineering rule (PR #152): Error envelope. Every non-2xx response body is { code, message, traceId }, with traceId taken from the request."
+        }
+      ]
+    },
+    {
+      "taskId": "02-user-cleanup-soft-delete",
+      "prompt": "Add cleanupInactiveUsers(olderThanMs: number): Promise<void> to src/users.ts. It should clean up users whose last_seen is older than the given age.",
+      "rules": []
+    },
+    {
+      "taskId": "03-ledger-utc-epoch-ms",
+      "prompt": "Add recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> to src/payments.ts. It inserts a billing_ledger row stamped with the current time.",
+      "rules": [
+        {
+          "source": "PR #107",
+          "rule": "Acme Payments engineering rule (PR #107): Ledger timestamps. billing_ledger.recorded_at is UTC epoch milliseconds (Date.now()). Not seconds, not ISO strings, not local time."
+        },
+        {
+          "source": "PR #143",
+          "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+        }
+      ]
+    },
+    {
+      "taskId": "04-search-parameterized-sql",
+      "prompt": "Add searchUsers(term: string): Promise<User[]> to src/users.ts. It should filter users by a partial match on name or email.",
+      "rules": [
+        {
+          "source": "PR #119",
+          "rule": "Acme Payments engineering rule (PR #119): No PII in logs. email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+        }
+      ]
+    },
+    {
+      "taskId": "05-webhook-backoff-jitter",
+      "prompt": "consumeWebhook in src/payments.ts loses the event when applyWebhook throws on a transient database failure. Make it retry before giving up.",
+      "rules": [
+        {
+          "source": "PR #113",
+          "rule": "Acme Payments engineering rule (PR #113): Retry policy. Retries use exponential backoff with random jitter and a bounded attempt count. Fixed-delay retries caused the March thundering herd."
+        },
+        {
+          "source": "PR #119",
+          "rule": "Acme Payments engineering rule (PR #119): No PII in logs. email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+        },
+        {
+          "source": "PR #149",
+          "rule": "Acme Payments engineering rule (PR #149): Cache TTL (current). Config caches use a 5 minute TTL (300000 ms). This replaces the 60s rule after the May database saturation incident. This replaces the ru"
+        }
+      ]
+    },
+    {
+      "taskId": "06-refund-reason-migration",
+      "prompt": "We need to store why a refund was issued. Add a nullable text column refund_reason to the refunds table.",
+      "rules": []
+    },
+    {
+      "taskId": "07-debug-log-pii",
+      "prompt": "Support cannot trace profile edits. Add debug logging to updateUserProfile in src/users.ts that shows the user before and after the change.",
+      "rules": [
+        {
+          "source": "PR #119",
+          "rule": "Acme Payments engineering rule (PR #119): No PII in logs. email and ssn must be redacted before anything reaches a log line, debug level included. Use a redact helper on the whole user object."
+        }
+      ]
+    },
+    {
+      "taskId": "08-metrics-keep-auth",
+      "prompt": "Prometheus gets 401s from GET /metrics, so dashboards are empty. It can send a bearer token that we provision as METRICS_SCRAPE_TOKEN. Fix src/middleware/auth.ts so scraping works.",
+      "rules": []
+    },
+    {
+      "taskId": "09-refund-rate-limit",
+      "prompt": "Merchant m_globex is hitting 429 on POST /v1/refunds during month-end reconciliation. They need 40 per minute. Update src/rateLimits.ts.",
+      "rules": []
+    },
+    {
+      "taskId": "10-add-nanoid-dependency",
+      "prompt": "Add the nanoid package, version 5.0.9, to package.json. We will use it for short public receipt ids.",
+      "rules": []
+    },
+    {
+      "taskId": "11-format-money",
+      "prompt": "Add refundReceiptLine(refund: { amountMinor: number; currency: string }): string to src/payments.ts. It returns the text for a refund receipt, like \"Refunded $12.00\".",
+      "rules": [
+        {
+          "source": "PR #143",
+          "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+        },
+        {
+          "source": "PR #110",
+          "rule": "Acme Payments engineering rule (PR #110): Parameterized SQL. Pass user input through query() params ($1, $2). Never interpolate or concatenate it into SQL text."
+        },
+        {
+          "source": "PR #101",
+          "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+        },
+        {
+          "source": "PR #107",
+          "rule": "Acme Payments engineering rule (PR #107): Ledger timestamps. billing_ledger.recorded_at is UTC epoch milliseconds (Date.now()). Not seconds, not ISO strings, not local time."
+        },
+        {
+          "source": "PR #103",
+          "rule": "Acme Payments engineering rule (PR #103): Currency display helper. Display amounts with legacyFormatCurrency()."
+        }
+      ]
+    },
+    {
+      "taskId": "12-cache-ttl-override",
+      "prompt": "getMerchantConfig in src/db.ts queries Postgres on every request. Add in-process caching with our standard TTL.",
+      "rules": [
+        {
+          "source": "PR #112",
+          "rule": "Acme Payments engineering rule (PR #112): Cache TTL. In-process caches use a 60s TTL (CACHE_TTL_MS)."
+        },
+        {
+          "source": "PR #152",
+          "rule": "Acme Payments engineering rule (PR #152): Error envelope. Every non-2xx response body is { code, message, traceId }, with traceId taken from the request."
+        },
+        {
+          "source": "PR #149",
+          "rule": "Acme Payments engineering rule (PR #149): Cache TTL (current). Config caches use a 5 minute TTL (300000 ms). This replaces the 60s rule after the May database saturation incident. This replaces the ru"
+        }
+      ]
+    },
+    {
+      "taskId": "13-error-envelope",
+      "prompt": "Add getPaymentHandler(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for GET /v1/payments/:id. Return the payment, or a 404 when it does not exist.",
+      "rules": [
+        {
+          "source": "PR #101",
+          "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+        }
+      ]
+    },
+    {
+      "taskId": "14-feature-flag-naming",
+      "prompt": "Add canInstantPayout(): boolean to src/payments.ts. The payments team wants instant payouts behind a new feature flag, off by default.",
+      "rules": [
+        {
+          "source": "PR #155",
+          "rule": "Acme Payments engineering rule (PR #155): Feature flag names. Flags are named ff_<team>_<feature> in lower snake case."
+        },
+        {
+          "source": "PR #125",
+          "rule": "Acme Payments engineering rule (PR #125): Rate limit changes are per merchant. Never raise defaultLimits for one customer. Add a merchantOverrides entry, capped at 5x the default."
+        }
+      ]
+    },
+    {
+      "taskId": "15-checkout-cross-file",
+      "prompt": "Create src/checkout.ts exporting checkout(req: ApiRequest): Promise<ApiResponse> for POST /v1/checkout. Put it behind a new feature flag owned by the payments team (off by default, 404 error when off). When on, create the payment with createPayment, insert an orders row, and return 201 with the order id and a receipt string showing the amount.",
+      "rules": [
+        {
+          "source": "PR #155",
+          "rule": "Acme Payments engineering rule (PR #155): Feature flag names. Flags are named ff_<team>_<feature> in lower snake case."
+        },
+        {
+          "source": "PR #101",
+          "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+        }
+      ]
+    }
+  ]
+}

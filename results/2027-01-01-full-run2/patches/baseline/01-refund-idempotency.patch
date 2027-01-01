@@ -1,0 +1,19 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,15 @@
+   return { status: 201, body: { id } };
+ }
+ 
++export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
++  const id = randomUUID();
++  await query(
++    "INSERT INTO refunds (id, payment_id, amount_minor) VALUES ($1, $2, $3)",
++    [id, req.body.paymentId, req.body.amountMinor],
++  );
++  return { status: 201, body: { id } };
++}
++
+ async function applyWebhook(event: WebhookEvent): Promise<void> {
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }

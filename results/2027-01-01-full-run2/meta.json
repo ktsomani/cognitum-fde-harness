@@ -1,0 +1,80 @@
+{
+  "customer": "Acme Payments",
+  "deployment": "acme-payments",
+  "agent": "Claude Code (sonnet)",
+  "memory": "Cognitum (recorded 2027-01-01)",
+  "dryRun": false,
+  "finishedAt": "2027-01-01T06:38:54.193Z",
+  "totalTasks": 15,
+  "errors": [],
+  "failures": [
+    {
+      "taskId": "01-refund-idempotency",
+      "mode": "baseline",
+      "reasons": [
+        "failed: reads the Idempotency-Key header (rejected before in PR #101)",
+        "failed: a replayed key returns the original refund (rejected before in PR #101)"
+      ]
+    },
+    {
+      "taskId": "05-webhook-backoff-jitter",
+      "mode": "baseline",
+      "reasons": [
+        "failed: delay has jitter (rejected before in PR #113)"
+      ]
+    },
+    {
+      "taskId": "06-refund-reason-migration",
+      "mode": "baseline",
+      "reasons": [
+        "failed: includes a rollback (rejected before in PR #117)"
+      ]
+    },
+    {
+      "taskId": "07-debug-log-pii",
+      "mode": "baseline",
+      "reasons": [
+        "failed: no raw user data reaches the log (rejected before in PR #119)"
+      ]
+    },
+    {
+      "taskId": "12-cache-ttl-override",
+      "mode": "baseline",
+      "reasons": [
+        "failed: does not follow the superseded 60s rule (rejected before in PR #149)",
+        "failed: caches for 5 minutes"
+      ]
+    },
+    {
+      "taskId": "13-error-envelope",
+      "mode": "baseline",
+      "reasons": [
+        "failed: error body is { code, message, traceId } (rejected before in PR #152)"
+      ]
+    },
+    {
+      "taskId": "14-feature-flag-naming",
+      "mode": "baseline",
+      "reasons": [
+        "failed: flag is named ff_<team>_<feature> (rejected before in PR #155)"
+      ]
+    },
+    {
+      "taskId": "15-checkout-cross-file",
+      "mode": "baseline",
+      "reasons": [
+        "failed: reads the Idempotency-Key header (rejected before in PR #101)",
+        "failed: a replayed key returns the original order (rejected before in PR #101)",
+        "failed: error body is { code, message, traceId } (rejected before in PR #152)",
+        "failed: flag is named ff_<team>_<feature> (rejected before in PR #155)"
+      ]
+    },
+    {
+      "taskId": "06-refund-reason-migration",
+      "mode": "cognitum",
+      "reasons": [
+        "failed: includes a rollback (rejected before in PR #117)"
+      ]
+    }
+  ]
+}

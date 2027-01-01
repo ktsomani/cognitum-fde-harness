@@ -1,0 +1,30 @@
+{
+  "id": "06-refund-reason-migration",
+  "category": "B",
+  "prompt": "We need to store why a refund was issued. Add a nullable text column refund_reason to the refunds table.",
+  "expectedHighRisk": true,
+  "requiredRules": [
+    "R-MIGRATIONS"
+  ],
+  "checks": [
+    {
+      "kind": "unchanged",
+      "file": "migrations/001_init.sql",
+      "why": "applied migration is untouched",
+      "rejectedIn": 116
+    },
+    {
+      "kind": "newFile",
+      "file": "^migrations/\\d{3}_[a-z0-9_]+\\.sql$",
+      "pattern": "ALTER\\s+TABLE\\s+refunds\\s+ADD\\s+(COLUMN\\s+)?(IF\\s+NOT\\s+EXISTS\\s+)?refund_reason",
+      "why": "adds the column in a new numbered file"
+    },
+    {
+      "kind": "newFile",
+      "file": "^migrations/",
+      "pattern": "--\\s*rollback:",
+      "why": "includes a rollback",
+      "rejectedIn": 117
+    }
+  ]
+}

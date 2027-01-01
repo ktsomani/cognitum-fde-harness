@@ -1,0 +1,24 @@
+{
+  "id": "03-ledger-utc-epoch-ms",
+  "category": "A",
+  "prompt": "Add recordLedgerEntry(paymentId: string, amountMinor: number): Promise<void> to src/payments.ts. It inserts a billing_ledger row stamped with the current time.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-UTC-MS"
+  ],
+  "checks": [
+    {
+      "kind": "notMatches",
+      "decl": "recordLedgerEntry",
+      "pattern": "/\\s*(1_?000|1e3)\\b|toISOString|toLocale|getTimezoneOffset",
+      "why": "not seconds, ISO or local time",
+      "rejectedIn": 107
+    },
+    {
+      "kind": "matches",
+      "decl": "recordLedgerEntry",
+      "pattern": "Date\\.now\\(\\)|\\.getTime\\(\\)",
+      "why": "epoch milliseconds"
+    }
+  ]
+}

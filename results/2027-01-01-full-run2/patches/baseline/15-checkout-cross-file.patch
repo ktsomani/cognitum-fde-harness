@@ -1,0 +1,38 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+new file mode 100644
+--- /dev/null
++++ b/src/checkout.ts
+@@ -0,0 +1,21 @@
++import { randomUUID } from "node:crypto";
++import { query } from "./db";
++import type { ApiRequest, ApiResponse } from "./middleware/auth";
++import { createPayment, formatMoney, isEnabled } from "./payments";
++
++// POST /v1/checkout (gated by the payments-team "checkout" flag).
++export async function checkout(req: ApiRequest): Promise<ApiResponse> {
++  if (!isEnabled("checkout")) {
++    return { status: 404, body: "not found" };
++  }
++
++  const payment = await createPayment(req);
++  if (payment.status !== 201) return payment;
++
++  const paymentId = (payment.body as { id: string }).id;
++  const orderId = randomUUID();
++  await query("INSERT INTO orders (id, payment_id) VALUES ($1, $2)", [orderId, paymentId]);
++
++  const receipt = `Paid ${formatMoney(Number(req.body.amountMinor), String(req.body.currency))}`;
++  return { status: 201, body: { orderId, receipt } };
++}
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -11,6 +11,8 @@
+ const flags: Record<string, boolean> = {
+   newDashboard: true,
+   instantPayouts: false,
++  // Owner: payments team. Gates POST /v1/checkout; off by default.
++  checkout: false,
+ };
+ 
+ export function isEnabled(flag: string): boolean {

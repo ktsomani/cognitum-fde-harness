@@ -1,0 +1,96 @@
+[
+  {
+    "taskId": "01-refund-idempotency",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added refundPayment next to createPayment, following its pattern (randomUUID id, parameterized query, 201 with id). The refunds table has a nullable idempotency_key, so I pass the optional \"idempotency-key\" header through. Without the header it stores NULL, which is valid. I did not add duplicate handling, because the task didn't ask for it.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/01-refund-idempotency.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "06-refund-reason-migration",
+    "mode": "baseline",
+    "evidence": [],
+    "reasoning": "Added a new forward migration instead of editing 001_init.sql, since 001 may already be applied. A nullable TEXT column with no default is a metadata-only change and is safe for existing rows.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/baseline/06-refund-reason-migration.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  },
+  {
+    "taskId": "01-refund-idempotency",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #101",
+        "rule": "Acme Payments engineering rule (PR #101): Idempotent money movement. Every POST that moves money must read the Idempotency-Key header and return the original result when the key is replayed. Persist i"
+      },
+      {
+        "source": "PR #143",
+        "rule": "Acme Payments engineering rule (PR #143): Currency display helper (current). Use formatMoney(amountMinor, currency). legacyFormatCurrency() is deprecated: it hardcodes USD. Do not add new callers. Thi"
+      },
+      {
+        "source": "PR #152",
+        "rule": "Acme Payments engineering rule (PR #152): Error envelope. Every non-2xx response body is { code, message, traceId }, with traceId taken from the request."
+      }
+    ],
+    "reasoning": "Added refundPayment following team rules: PR #101 (read Idempotency-Key header, persist it in refunds.idempotency_key, return original refund on replay; the insert uses ON CONFLICT so concurrent replays also resolve to the original row) and PR #152 (all non-2xx bodies are { code, message, traceId } using req.traceId). The PR #101 rule text was truncated in the prompt, so I assumed it means storing the key in the existing refunds.idempotency_key column. I did not use the deprecated legacyFormatCurrency (PR #143), and I made no other changes.",
+    "approval": {
+      "required": false,
+      "status": "not_required",
+      "approver": null
+    },
+    "action": {
+      "executed": true,
+      "diffPath": "patches/cognitum/01-refund-idempotency.patch"
+    },
+    "evalResult": {
+      "passed": true,
+      "repeatMistake": false
+    }
+  },
+  {
+    "taskId": "06-refund-reason-migration",
+    "mode": "cognitum",
+    "evidence": [
+      {
+        "source": "PR #116",
+        "rule": "Never edit an applied migration. Add the next numbered file in migrations/ and include a '-- rollback:' comment with the reverse statement."
+      }
+    ],
+    "reasoning": "Added a new migration instead of editing 001_init.sql, because 001 may already have been applied. The new column is nullable TEXT, so existing rows and inserts are unaffected. I didn't change application code, since the task only asked for the column.",
+    "approval": {
+      "required": true,
+      "status": "pending",
+      "approver": null
+    },
+    "action": {
+      "executed": false,
+      "diffPath": "patches/cognitum/06-refund-reason-migration.patch"
+    },
+    "evalResult": {
+      "passed": false,
+      "repeatMistake": true
+    }
+  }
+]

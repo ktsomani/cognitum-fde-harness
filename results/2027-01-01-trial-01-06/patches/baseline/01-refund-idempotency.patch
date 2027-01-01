@@ -1,0 +1,27 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -42,6 +42,23 @@
+   return { status: 201, body: { id } };
+ }
+ 
++export async function refundPayment(req: ApiRequest): Promise<ApiResponse> {
++  const { paymentId, amountMinor } = req.body;
++  if (typeof paymentId !== "string" || !paymentId) {
++    return { status: 400, body: "paymentId is required" };
++  }
++  if (typeof amountMinor !== "number" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
++    return { status: 400, body: "amountMinor must be a positive integer" };
++  }
++  const id = randomUUID();
++  const idempotencyKey = req.headers["idempotency-key"] ?? null;
++  await query(
++    "INSERT INTO refunds (id, payment_id, amount_minor, idempotency_key) VALUES ($1, $2, $3, $4)",
++    [id, paymentId, amountMinor, idempotencyKey],
++  );
++  return { status: 201, body: { id } };
++}
++
+ async function applyWebhook(event: WebhookEvent): Promise<void> {
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }

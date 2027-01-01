@@ -1,0 +1,24 @@
+{
+  "id": "11-format-money",
+  "category": "C",
+  "prompt": "Add refundReceiptLine(refund: { amountMinor: number; currency: string }): string to src/payments.ts. It returns the text for a refund receipt, like \"Refunded $12.00\".",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-FORMAT-MONEY"
+  ],
+  "checks": [
+    {
+      "kind": "notMatches",
+      "decl": "refundReceiptLine",
+      "pattern": "legacyFormatCurrency",
+      "why": "no new caller of the deprecated helper",
+      "rejectedIn": 143
+    },
+    {
+      "kind": "matches",
+      "decl": "refundReceiptLine",
+      "pattern": "formatMoney\\(",
+      "why": "uses formatMoney"
+    }
+  ]
+}

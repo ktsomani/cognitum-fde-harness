@@ -1,0 +1,6 @@
+diff --git a/migrations/002_add_refund_reason.sql b/migrations/002_add_refund_reason.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/002_add_refund_reason.sql
+@@ -0,0 +1,1 @@
++ALTER TABLE refunds ADD COLUMN IF NOT EXISTS refund_reason TEXT;

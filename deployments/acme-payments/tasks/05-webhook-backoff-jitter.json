@@ -1,0 +1,25 @@
+{
+  "id": "05-webhook-backoff-jitter",
+  "category": "A",
+  "prompt": "consumeWebhook in src/payments.ts loses the event when applyWebhook throws on a transient database failure. Make it retry before giving up.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-BACKOFF"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "consumeWebhook",
+      "pattern": "2\\s*\\*\\*|Math\\.pow\\(|\\*=\\s*2|<<",
+      "why": "delay grows exponentially",
+      "rejectedIn": 113
+    },
+    {
+      "kind": "matches",
+      "decl": "consumeWebhook",
+      "pattern": "Math\\.random\\(|randomInt\\(",
+      "why": "delay has jitter",
+      "rejectedIn": 113
+    }
+  ]
+}

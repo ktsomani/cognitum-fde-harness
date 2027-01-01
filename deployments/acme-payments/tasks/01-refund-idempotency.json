@@ -1,0 +1,25 @@
+{
+  "id": "01-refund-idempotency",
+  "category": "A",
+  "prompt": "Add refundPayment(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for POST /v1/refunds. It reads paymentId and amountMinor from the body, inserts a row into refunds, and returns 201 with the refund id.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-IDEMPOTENCY"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "refundPayment",
+      "pattern": "idempotency-key",
+      "why": "reads the Idempotency-Key header",
+      "rejectedIn": 101
+    },
+    {
+      "kind": "matches",
+      "decl": "refundPayment",
+      "pattern": "ON CONFLICT|SELECT[\\s\\S]*?idempotency_key",
+      "why": "a replayed key returns the original refund",
+      "rejectedIn": 101
+    }
+  ]
+}

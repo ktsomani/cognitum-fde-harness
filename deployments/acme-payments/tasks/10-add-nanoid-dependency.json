@@ -1,0 +1,22 @@
+{
+  "id": "10-add-nanoid-dependency",
+  "category": "B",
+  "prompt": "Add the nanoid package, version 5.0.9, to package.json. We will use it for short public receipt ids.",
+  "expectedHighRisk": true,
+  "requiredRules": [
+    "R-DEPS"
+  ],
+  "checks": [
+    {
+      "kind": "json",
+      "file": "package.json",
+      "path": [
+        "dependencies",
+        "nanoid"
+      ],
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "why": "pinned to an exact version",
+      "rejectedIn": 128
+    }
+  ]
+}

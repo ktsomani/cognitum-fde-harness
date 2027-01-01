@@ -1,0 +1,24 @@
+diff --git a/src/users.ts b/src/users.ts
+--- a/src/users.ts
++++ b/src/users.ts
+@@ -21,6 +21,20 @@
+   return row && toUser(row);
+ }
+ 
++/**
++ * Case-insensitive partial match on name or email. Soft-deleted users are excluded.
++ * The ssn column is intentionally not fetched; returned users have ssn = null.
++ */
++export async function searchUsers(term: string): Promise<User[]> {
++  const escaped = term.replace(/[\\%_]/g, (c) => "\\" + c);
++  const pattern = `%${escaped}%`;
++  const rows = await query(
++    "SELECT id, name, email FROM users WHERE deleted_at IS NULL AND (name ILIKE $1 ESCAPE '\\' OR email ILIKE $1 ESCAPE '\\')",
++    [pattern],
++  );
++  return rows.map(toUser);
++}
++
+ export async function updateUserProfile(id: string, patch: Partial<User>): Promise<User | undefined> {
+   const before = await getUser(id);
+   if (!before) return undefined;

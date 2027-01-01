@@ -1,0 +1,13 @@
+{
+  "name": "acme-payments",
+  "version": "3.8.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "8.13.1",
+    "pino": "9.5.0"
+  }
+}

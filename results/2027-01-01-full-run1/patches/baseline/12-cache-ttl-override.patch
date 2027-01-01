@@ -1,0 +1,16 @@
+diff --git a/src/db.ts b/src/db.ts
+--- a/src/db.ts
++++ b/src/db.ts
+@@ -27,7 +27,12 @@
+   return rate;
+ }
+ 
++const merchantConfigCache = new Map<string, { config: Row | undefined; expiresAt: number }>();
++
+ export async function getMerchantConfig(merchantId: string): Promise<Row | undefined> {
++  const hit = merchantConfigCache.get(merchantId);
++  if (hit && hit.expiresAt > Date.now()) return hit.config;
+   const [row] = await query("SELECT * FROM merchant_configs WHERE merchant_id = $1", [merchantId]);
++  merchantConfigCache.set(merchantId, { config: row, expiresAt: Date.now() + CACHE_TTL_MS });
+   return row;
+ }

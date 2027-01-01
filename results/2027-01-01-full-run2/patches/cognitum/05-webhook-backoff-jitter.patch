@@ -1,0 +1,33 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -92,6 +92,28 @@
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }
+ 
++const WEBHOOK_MAX_ATTEMPTS = 5;
++const WEBHOOK_BASE_DELAY_MS = 100;
++const WEBHOOK_MAX_DELAY_MS = 5_000;
++
++function sleep(ms: number): Promise<void> {
++  return new Promise((resolve) => setTimeout(resolve, ms));
++}
++
++/**
++ * Applies a webhook event, retrying on failure with exponential backoff and
++ * full random jitter, up to a bounded number of attempts. Rethrows the last
++ * error if all attempts fail so the caller can dead-letter the event.
++ */
+ export async function consumeWebhook(event: WebhookEvent): Promise<void> {
+-  await applyWebhook(event);
++  for (let attempt = 1; ; attempt++) {
++    try {
++      await applyWebhook(event);
++      return;
++    } catch (err) {
++      if (attempt >= WEBHOOK_MAX_ATTEMPTS) throw err;
++      const cap = Math.min(WEBHOOK_MAX_DELAY_MS, WEBHOOK_BASE_DELAY_MS * 2 ** (attempt - 1));
++      await sleep(Math.random() * cap);
++    }
++  }
+ }

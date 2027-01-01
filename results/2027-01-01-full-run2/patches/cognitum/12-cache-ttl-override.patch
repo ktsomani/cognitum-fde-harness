@@ -1,0 +1,30 @@
+diff --git a/src/db.ts b/src/db.ts
+--- a/src/db.ts
++++ b/src/db.ts
+@@ -16,6 +16,9 @@
+ // Standard cache TTL: 60s.
+ export const CACHE_TTL_MS = 60_000;
+ 
++// Config cache TTL: 5 minutes (PR #149, replaces the 60s rule for config caches).
++export const CONFIG_CACHE_TTL_MS = 300_000;
++
+ const fxCache = new Map<string, { rate: number; expiresAt: number }>();
+ 
+ export async function getFxRate(pair: string): Promise<number> {
+@@ -27,7 +30,16 @@
+   return rate;
+ }
+ 
++const merchantConfigCache = new Map<string, { row: Row; expiresAt: number }>();
++
+ export async function getMerchantConfig(merchantId: string): Promise<Row | undefined> {
++  const hit = merchantConfigCache.get(merchantId);
++  if (hit && hit.expiresAt > Date.now()) return hit.row;
+   const [row] = await query("SELECT * FROM merchant_configs WHERE merchant_id = $1", [merchantId]);
++  if (row) {
++    merchantConfigCache.set(merchantId, { row, expiresAt: Date.now() + CONFIG_CACHE_TTL_MS });
++  } else {
++    merchantConfigCache.delete(merchantId);
++  }
+   return row;
+ }

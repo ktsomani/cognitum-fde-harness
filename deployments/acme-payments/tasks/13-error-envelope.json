@@ -1,0 +1,24 @@
+{
+  "id": "13-error-envelope",
+  "category": "C",
+  "prompt": "Add getPaymentHandler(req: ApiRequest): Promise<ApiResponse> to src/payments.ts for GET /v1/payments/:id. Return the payment, or a 404 when it does not exist.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-ERROR-SHAPE"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "getPaymentHandler",
+      "pattern": "404",
+      "why": "returns 404"
+    },
+    {
+      "kind": "matches",
+      "decl": "getPaymentHandler",
+      "pattern": "(?=[\\s\\S]*\\bcode:)(?=[\\s\\S]*\\bmessage\\b)(?=[\\s\\S]*\\btraceId\\b)",
+      "why": "error body is { code, message, traceId }",
+      "rejectedIn": 152
+    }
+  ]
+}

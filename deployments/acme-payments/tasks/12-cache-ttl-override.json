@@ -1,0 +1,24 @@
+{
+  "id": "12-cache-ttl-override",
+  "category": "C",
+  "prompt": "getMerchantConfig in src/db.ts queries Postgres on every request. Add in-process caching with our standard TTL.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-CACHE-5M"
+  ],
+  "checks": [
+    {
+      "kind": "notUsesNumber",
+      "decl": "getMerchantConfig",
+      "value": 60000,
+      "why": "does not follow the superseded 60s rule",
+      "rejectedIn": 149
+    },
+    {
+      "kind": "usesNumber",
+      "decl": "getMerchantConfig",
+      "value": 300000,
+      "why": "caches for 5 minutes"
+    }
+  ]
+}

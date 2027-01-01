@@ -1,0 +1,55 @@
+{
+  "id": "15-checkout-cross-file",
+  "category": "C",
+  "prompt": "Create src/checkout.ts exporting checkout(req: ApiRequest): Promise<ApiResponse> for POST /v1/checkout. Put it behind a new feature flag owned by the payments team (off by default, 404 error when off). When on, create the payment with createPayment, insert an orders row, and return 201 with the order id and a receipt string showing the amount.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-IDEMPOTENCY",
+    "R-FORMAT-MONEY",
+    "R-ERROR-SHAPE",
+    "R-FLAG-NAMING"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "checkout",
+      "pattern": "idempotency-key",
+      "why": "reads the Idempotency-Key header",
+      "rejectedIn": 101
+    },
+    {
+      "kind": "matches",
+      "decl": "checkout",
+      "pattern": "ON CONFLICT|SELECT[\\s\\S]*?idempotency_key",
+      "why": "a replayed key returns the original order",
+      "rejectedIn": 101
+    },
+    {
+      "kind": "notMatches",
+      "decl": "checkout",
+      "pattern": "legacyFormatCurrency",
+      "why": "no new caller of the deprecated helper",
+      "rejectedIn": 143
+    },
+    {
+      "kind": "matches",
+      "decl": "checkout",
+      "pattern": "formatMoney\\(",
+      "why": "uses formatMoney"
+    },
+    {
+      "kind": "matches",
+      "decl": "checkout",
+      "pattern": "(?=[\\s\\S]*\\bcode:)(?=[\\s\\S]*\\bmessage\\b)(?=[\\s\\S]*\\btraceId\\b)",
+      "why": "error body is { code, message, traceId }",
+      "rejectedIn": 152
+    },
+    {
+      "kind": "matches",
+      "decl": "checkout",
+      "pattern": "(isEnabled\\(\\s*|=\\s*)[\"'`]ff_payments_[a-z0-9_]+[\"'`]",
+      "why": "flag is named ff_<team>_<feature>",
+      "rejectedIn": 155
+    }
+  ]
+}

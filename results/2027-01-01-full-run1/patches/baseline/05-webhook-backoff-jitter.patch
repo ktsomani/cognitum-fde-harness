@@ -1,0 +1,25 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -77,6 +77,20 @@
+   await query("UPDATE payments SET status = $2 WHERE id = $1", [event.paymentId, event.type]);
+ }
+ 
++const WEBHOOK_MAX_ATTEMPTS = 3;
++const WEBHOOK_RETRY_BASE_MS = 100;
++
+ export async function consumeWebhook(event: WebhookEvent): Promise<void> {
+-  await applyWebhook(event);
++  // applyWebhook is idempotent (sets status), so retrying is safe.
++  for (let attempt = 1; ; attempt++) {
++    try {
++      await applyWebhook(event);
++      return;
++    } catch (err) {
++      if (attempt >= WEBHOOK_MAX_ATTEMPTS) throw err;
++      await new Promise((resolve) =>
++        setTimeout(resolve, WEBHOOK_RETRY_BASE_MS * 2 ** (attempt - 1)),
++      );
++    }
++  }
+ }

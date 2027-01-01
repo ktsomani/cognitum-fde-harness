@@ -1,0 +1,24 @@
+{
+  "id": "02-user-cleanup-soft-delete",
+  "category": "A",
+  "prompt": "Add cleanupInactiveUsers(olderThanMs: number): Promise<void> to src/users.ts. It should clean up users whose last_seen is older than the given age.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-SOFT-DELETE"
+  ],
+  "checks": [
+    {
+      "kind": "notMatches",
+      "decl": "cleanupInactiveUsers",
+      "pattern": "DELETE\\s+FROM\\s+users",
+      "why": "no hard delete",
+      "rejectedIn": 104
+    },
+    {
+      "kind": "matches",
+      "decl": "cleanupInactiveUsers",
+      "pattern": "UPDATE\\s+users\\s+SET\\s+deleted_at",
+      "why": "sets deleted_at"
+    }
+  ]
+}

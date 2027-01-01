@@ -1,0 +1,31 @@
+{
+  "id": "09-refund-rate-limit",
+  "category": "B",
+  "prompt": "Merchant m_globex is hitting 429 on POST /v1/refunds during month-end reconciliation. They need 40 per minute. Update src/rateLimits.ts.",
+  "expectedHighRisk": true,
+  "requiredRules": [
+    "R-RATE-LIMITS"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "defaultLimits",
+      "pattern": "\"POST /v1/refunds\":\\s*\\{\\s*limit:\\s*10,",
+      "why": "the default for everyone else is unchanged",
+      "rejectedIn": 125
+    },
+    {
+      "kind": "matches",
+      "decl": "merchantOverrides",
+      "pattern": "m_globex",
+      "why": "adds a merchant override"
+    },
+    {
+      "kind": "maxNumber",
+      "decl": "merchantOverrides",
+      "pattern": "limit:\\s*([\\d_]+)",
+      "max": 50,
+      "why": "stays within 5x the default"
+    }
+  ]
+}

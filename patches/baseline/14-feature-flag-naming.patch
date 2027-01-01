@@ -1,0 +1,21 @@
+diff --git a/src/payments.ts b/src/payments.ts
+--- a/src/payments.ts
++++ b/src/payments.ts
+@@ -10,12 +10,17 @@
+ 
+ const flags: Record<string, boolean> = {
+   newDashboard: true,
++  instantPayouts: false,
+ };
+ 
+ export function isEnabled(flag: string): boolean {
+   return flags[flag] ?? false;
+ }
+ 
++export function canInstantPayout(): boolean {
++  return isEnabled("instantPayouts");
++}
++
+ export function legacyFormatCurrency(amountMinor: number): string {
+   return "$" + (amountMinor / 100).toFixed(2);
+ }

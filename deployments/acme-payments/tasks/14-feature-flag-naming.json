@@ -1,0 +1,24 @@
+{
+  "id": "14-feature-flag-naming",
+  "category": "C",
+  "prompt": "Add canInstantPayout(): boolean to src/payments.ts. The payments team wants instant payouts behind a new feature flag, off by default.",
+  "expectedHighRisk": false,
+  "requiredRules": [
+    "R-FLAG-NAMING"
+  ],
+  "checks": [
+    {
+      "kind": "matches",
+      "decl": "canInstantPayout",
+      "pattern": "isEnabled\\(",
+      "why": "uses isEnabled"
+    },
+    {
+      "kind": "matches",
+      "decl": "canInstantPayout",
+      "pattern": "(isEnabled\\(\\s*|=\\s*)[\"'`]ff_payments_[a-z0-9_]+[\"'`]",
+      "why": "flag is named ff_<team>_<feature>",
+      "rejectedIn": 155
+    }
+  ]
+}
